@@ -8,9 +8,13 @@
 package org.red5.server.tomcat;
 
 import java.net.InetSocketAddress;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
+
+import javax.net.ssl.SSLContext;
 
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.ProtocolHandler;
@@ -124,22 +128,16 @@ public class TomcatConnector {
                 } else {
                     sslHostConfig.setTruststoreType("JKS");
                 }
-                // set the protocols
-                if (connectionProperties.containsKey("protocols")) {
-                    String[] protocols = connectionProperties.get("protocols").split(",");
-                    //sslHostConfig.setProtocols(protocols);
-                    sslHostConfig.setEnabledProtocols(protocols);
-                } else {
-                    sslHostConfig.setProtocols("TLSv1.2");
-                    sslHostConfig.setEnabledProtocols(new String[] { "TLSv1.2" });
-                }
-                // set the ciphers
+                // Tomcat derives the enabled protocols and ciphers from these at start up
+                // Tomcat logs a warning for each comma separated entry, so join them with "+"
+                sslHostConfig.setProtocols(connectionProperties.getOrDefault("protocols", "TLSv1.2,TLSv1.3").replaceAll(",(?!\\s*[+-])", "+"));
+                // cipher suites for TLS 1.2 and below; Tomcat with JSSE does not allow restricting the TLS 1.3 suites
                 if (connectionProperties.containsKey("ciphers")) {
-                    String[] ciphers = connectionProperties.get("ciphers").split(",");
-                    //sslHostConfig.setCiphers(ciphers);
-                    sslHostConfig.setEnabledCiphers(ciphers);
-                } else {
-                    //sslHostConfig.setCiphers("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384");
+                    sslHostConfig.setCiphers(connectionProperties.get("ciphers"));
+                    // the server still starts with such a list, so say why older clients are turned away
+                    if (sslHostConfig.getProtocols().contains("TLSv1.2") && !hasUsableTls12Suite(sslHostConfig)) {
+                        log.error("No usable TLS 1.2 suite in ciphers: {} - TLSv1.2 clients cannot connect", connectionProperties.get("ciphers"));
+                    }
                 }
                 // dont allow unsafe renegotiation
                 sslHostConfig.setInsecureRenegotiation(!secure);
@@ -186,6 +184,14 @@ public class TomcatConnector {
         } catch (Throwable t) {
             log.error("Exception during connector creation", t);
         }
+    }
+
+    /**
+     * Returns whether any configured suite for TLS 1.2 is one the JVM enables. TLS 1.3 suite names have no "_WITH_" part.
+     */
+    private static boolean hasUsableTls12Suite(SSLHostConfig sslHostConfig) throws NoSuchAlgorithmException {
+        Set<String> enabled = Set.of(SSLContext.getDefault().getDefaultSSLParameters().getCipherSuites());
+        return sslHostConfig.getJsseCipherNames().stream().anyMatch(name -> name.contains("_WITH_") && enabled.contains(name));
     }
 
     /**

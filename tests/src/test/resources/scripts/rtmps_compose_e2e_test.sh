@@ -13,6 +13,8 @@
 #   RED5_TARBALL      path to a red5-server-*.tar.gz (default: newest under server/target, built if absent)
 #   PUBLISH_DURATION  seconds the publisher streams (default 30)
 #   MIN_FRAMES        minimum decoded frames the subscriber must see (default 30)
+#   EXPECT_TLS        TLS version the clients must negotiate (default TLSv1.2)
+#   RED5_DEBUG_OPTS   extra JVM options for Red5, e.g. -Djavax.net.debug=ssl:handshake
 #   KEEP_UP=1         leave the compose stack running after the test for inspection
 set -euo pipefail
 
@@ -89,7 +91,7 @@ if [[ "${STATUS}" != 0 ]]; then
 fi
 
 # server-side assertions: TLS must not have errored and no connection may have been rejected
-if grep -n -i "Exception getting SSL context\|Failed to load keystore\|Failed to load truststore\|SSLHandshakeException" "${OUT_DIR}/red5.log" >"${OUT_DIR}/tls-findings.log"; then
+if grep -n -i "Exception getting SSL context\|Failed to load keystore\|Failed to load truststore\|SSLHandshakeException\|javax\.net\.ssl\.SSLException" "${OUT_DIR}/red5.log" >"${OUT_DIR}/tls-findings.log"; then
     echo "TLS errors found in the Red5 log:"
     cat "${OUT_DIR}/tls-findings.log"
     exit 1
