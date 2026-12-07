@@ -7,6 +7,7 @@ set -uo pipefail
 RTMPS_HOST="${RTMPS_HOST:-red5}"
 RTMPS_PORT="${RTMPS_PORT:-8443}"
 MIN_FRAMES="${MIN_FRAMES:-30}"
+EXPECT_TLS="${EXPECT_TLS:-TLSv1.3}"
 OUT=/tmp/probe
 mkdir -p "${OUT}"
 
@@ -22,6 +23,10 @@ if ! echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" -tls1_2 >"${
 fi
 grep -q "CN *= *red5" "${OUT}/s_client.log" || { cat "${OUT}/s_client.log"; fail "server certificate is not the e2e certificate (CN=red5)"; }
 echo "prober: TLS handshake ok, certificate CN=red5"
+
+echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" >"${OUT}/s_client_default.log" 2>&1
+grep -q "New, ${EXPECT_TLS}," "${OUT}/s_client_default.log" || { cat "${OUT}/s_client_default.log"; fail "expected ${EXPECT_TLS} to be negotiated"; }
+echo "prober: negotiated ${EXPECT_TLS}"
 
 # give the publisher time to send its sequence headers
 sleep 5

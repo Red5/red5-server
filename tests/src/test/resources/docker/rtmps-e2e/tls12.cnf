@@ -1,0 +1,11 @@
+# Caps OpenSSL clients (s_client, ffmpeg) at TLS 1.2
+openssl_conf = default_conf
+
+[default_conf]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+MaxProtocol = TLSv1.2
