@@ -71,6 +71,112 @@ To package everything up in an assembly (tarball/zip):
 mvn -Dmaven.test.skip=true clean package -P assemble
 ```
 
+## TLS (HTTPS, WSS and RTMPS)
+
+| Endpoint | Enabled by default | TLS versions by default |
+|----------|--------------------|-------------------------|
+| HTTPS and WSS (port 5443) | No: set `secure.enabled=true` in `conf/red5.properties` | TLSv1.3 and TLSv1.2 |
+| RTMPS (port 8443) | No: see [RTMPS.md](RTMPS.md) | TLSv1.2 |
+
+HTTPS and RTMPS both use the `rtmps.keystorefile`, `rtmps.keystorepass`, `rtmps.truststorefile` and `rtmps.truststorepass` values from `conf/red5.properties`. HTTPS does not start if the truststore holds no certificate entry.
+
+The HTTPS connector in `conf/jee-container.xml` accepts these `connectionProperties`:
+
+* `protocols`: comma separated, default `TLSv1.2,TLSv1.3`.
+* `ciphers`: TLSv1.2 cipher suites. TLSv1.3 suites cannot be restricted per connector.
+
+When upgrading from a release that offered TLSv1.2 only: `protocols` and `ciphers` used to be ignored and now take effect. Add `TLSv1.3` to an existing `protocols` list, make sure `ciphers` names current TLSv1.2 suites, and do not leave `protocols` empty or space separated, or HTTPS will not start.
+
+### CNSA 2.0 oriented TLS profile
+
+Red5 has an opt-in profile that follows NSA's CNSA 2.0 suite as closely as the available libraries allow. **It is not a compliance claim**: ML-DSA-87 certificates do not work yet and RTMPS has no post-quantum key exchange.
+
+With the profile on, for every TLS connection in the server's JVM, outbound ones included:
+
+* Bouncy Castle replaces Java's TLS provider.
+* Key exchange is limited to `MLKEM1024`, `SecP384r1MLKEM1024` and `secp384r1`.
+* Only AES-256-GCM cipher suites stay enabled.
+
+#### Before you turn it on
+
+* Clients that support neither ML-KEM-1024 group, which includes many browsers, fall back to classical `secp384r1`. They lose the `X25519MLKEM768` post-quantum protection they get without the profile.
+* Clients without `secp384r1` or AES-256-GCM cannot connect, and services that Red5 calls must support them too.
+* RTMPS stays on TLSv1.2 (see [RTMPS.md](RTMPS.md)).
+* RTMPE is not covered; it uses DH and RC4 by design.
+
+#### 1. Create a certificate
+
+Use ECDSA P-384. Run these from the Red5 directory; `keytool` asks for a password.
+
+```sh
+keytool -genkeypair -alias red5 -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -validity 365 \
+  -dname "CN=your.host.name" -ext "SAN=dns:your.host.name" -storetype PKCS12 -keystore conf/keystore.p12
+keytool -exportcert -rfc -alias red5 -keystore conf/keystore.p12 -file conf/red5.crt
+keytool -importcert -noprompt -alias red5 -file conf/red5.crt -storetype PKCS12 -keystore conf/truststore.p12
+```
+
+This certificate is self-signed. For production, have a certificate authority sign an ECDSA P-384 key instead.
+
+#### 2. Point Red5 at it
+
+In `conf/red5.properties`:
+
+```properties
+secure.enabled=true
+rtmps.keystorefile=conf/keystore.p12
+rtmps.keystorepass=your-password
+rtmps.truststorefile=conf/truststore.p12
+rtmps.truststorepass=your-password
+```
+
+In `conf/jee-container.xml`, change `keystoreType` and `truststoreType` of the `httpsConnector` from `JKS` to `PKCS12`.
+
+#### 3. Turn the profile on
+
+The profile is selected by the JVM option `-Dred5.tls.profile=cnsa`. Add it through `JAVA_OPTS`, which the startup scripts append to their defaults. Do not use `JVM_OPTS` for this: setting it replaces the default heap and garbage collector options.
+
+Linux and macOS:
+
+```sh
+JAVA_OPTS="-Dred5.tls.profile=cnsa" ./red5.sh
+```
+
+Linux service (`red5.service`), run `sudo systemctl edit red5`, add the following, then `sudo systemctl restart red5`:
+
+```ini
+[Service]
+Environment="JAVA_OPTS=-Dred5.tls.profile=cnsa"
+```
+
+Windows console:
+
+```bat
+set "JAVA_OPTS=-Dred5.tls.profile=cnsa"
+red5.bat
+```
+
+Windows service, from an administrator prompt in the Red5 directory, then restart the service:
+
+```bat
+prunsrv.exe //US//Red5 ++JvmOptions=-Dred5.tls.profile=cnsa
+```
+
+#### 4. Check that it is on
+
+The log shows this at startup:
+
+```text
+CNSA TLS profile applied, named groups: MLKEM1024,SecP384r1MLKEM1024,secp384r1
+```
+
+An AES-128 client must now be refused. This command should fail with a handshake error:
+
+```sh
+openssl s_client -connect localhost:5443 -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256 </dev/null
+```
+
+A misspelled profile name aborts startup with `Unknown red5.tls.profile` rather than running without the profile. The exit status can still be 0, so check the log; a service manager may not report the failure. To use your own key exchange list, add `-Djdk.tls.namedGroups=...`; it takes precedence over the profile's list. Bouncy Castle logs an error for each client refused because it offers none of the groups.
+
 ## Docker RTMP Integration Test
 
 This repo includes an integration test that:
