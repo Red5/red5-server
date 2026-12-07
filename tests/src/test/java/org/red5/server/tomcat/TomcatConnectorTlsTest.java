@@ -24,6 +24,12 @@ import org.apache.catalina.connector.Connector;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * Verifies the TLS versions and cipher suites a {@link TomcatConnector} accepts.
@@ -98,6 +104,38 @@ public class TomcatConnectorTlsTest {
     @Test
     public void testTls13NameInCiphersKeepsTls13() throws Exception {
         assertTrue(handshake(props("ciphers", "TLS_AES_256_GCM_SHA384"), "TLSv1.3"));
+    }
+
+    @Test
+    public void testUnusableTls12CiphersAreReported() throws Exception {
+        for (String ciphers : new String[] { "TLS_AES_256_GCM_SHA384", "TLS_RSA_WITH_AES_128_CBC_SHA256", "NOT_A_SUITE" }) {
+            assertEquals(ciphers, 1, cipherErrors(props("ciphers", ciphers)));
+        }
+    }
+
+    @Test
+    public void testUsableOrIrrelevantCiphersAreNotReported() throws Exception {
+        assertEquals(0, cipherErrors(props()));
+        assertEquals(0, cipherErrors(props("ciphers", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384")));
+        Map<String, String> tls13Only = props("ciphers", "TLS_AES_256_GCM_SHA384");
+        tls13Only.put("protocols", "TLSv1.3");
+        assertEquals(0, cipherErrors(tls13Only));
+    }
+
+    /**
+     * Starts a connector and counts the errors logged about its cipher list.
+     */
+    private long cipherErrors(Map<String, String> props) throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(TomcatConnector.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            start(props);
+            return appender.list.stream().filter(e -> e.getLevel() == Level.ERROR && e.getFormattedMessage().contains("TLSv1.2 clients cannot connect")).count();
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     private Map<String, String> props() {
