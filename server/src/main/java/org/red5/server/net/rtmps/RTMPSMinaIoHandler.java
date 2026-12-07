@@ -70,9 +70,9 @@ public class RTMPSMinaIoHandler extends RTMPMinaIoHandler {
     private String[] cipherSuites;
 
     /**
-     * Names of the protocol versions which are currently enabled for use. Defaults to TLSv1.2.
+     * Names of the protocol versions which are currently enabled for use. Defaults to TLSv1.3 and TLSv1.2.
      */
-    private String[] protocols = new String[] { "TLSv1.2" };
+    private String[] protocols = new String[] { "TLSv1.3", "TLSv1.2" };
 
     /**
      * Use client (or server) mode when handshaking.

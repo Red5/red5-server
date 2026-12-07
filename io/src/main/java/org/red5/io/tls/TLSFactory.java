@@ -49,8 +49,8 @@ public class TLSFactory {
     public static final int MAXIMUM_PACKET_SIZE = 1180; // use this for PMTU for now
 
     // protocol version
-    /** Constant <code>PROTOCOL_VERSION="TLSv1.2"</code> */
-    public static final String PROTOCOL_VERSION = "TLSv1.2";
+    /** Constant <code>PROTOCOL_VERSION="TLS"</code> */
+    public static final String PROTOCOL_VERSION = "TLS";
 
     /*
      * The following is to set up the keystores.

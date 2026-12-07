@@ -185,7 +185,7 @@ On a server where RTMPS will be employed, two files in `conf` must be updated: `
 </bean>
 ```
 
-To modify the ciphers and / or protocols in the  `rtmpsMinaIoHandler` bean in `red5-core.xml`, see the example below:
+By default RTMPS accepts TLSv1.3 and TLSv1.2. To modify the ciphers and / or protocols in the  `rtmpsMinaIoHandler` bean in `red5-core.xml`, see the example below:
 
 ```xml
 <bean id="rtmpsMinaIoHandler" class="org.red5.server.net.rtmps.RTMPSMinaIoHandler">
@@ -196,14 +196,14 @@ To modify the ciphers and / or protocols in the  `rtmpsMinaIoHandler` bean in `r
     <property name="truststorePath" value="${rtmps.truststorefile}" />
     <property name="cipherSuites">
         <array>
-            <value>TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256</value>
-            <value>TLS_RSA_WITH_AES_128_CBC_SHA256</value>
+            <value>TLS_AES_256_GCM_SHA384</value>
+            <value>TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</value>
         </array>
     </property>
     <property name="protocols">
         <array>
-            <value>TLSv1.2</value>
             <value>TLSv1.3</value>
+            <value>TLSv1.2</value>
         </array>
     </property>
 </bean>
