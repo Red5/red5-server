@@ -298,3 +298,35 @@ mvn -pl tests -Prtmps-e2e verify
 ```
 
 Set `PUBLISH_DURATION`, `MIN_FRAMES`, `RED5_TARBALL`, or `KEEP_UP=1` to adjust the run. Logs are written under `tests/target/rtmps-e2e/`.
+
+## CNSA 2.0 oriented TLS profile
+
+Red5 has an opt-in TLS profile that follows NSA's CNSA 2.0 suite as closely as the available libraries allow. It is not a compliance claim. Enable it with a JVM option, for example:
+
+```sh
+JVM_OPTS="-Dred5.tls.profile=cnsa" ./red5.sh
+```
+
+The profile applies to every TLS connection in the server's JVM, including outbound ones:
+
+* Bouncy Castle replaces Java's TLS provider.
+* Key exchange is limited to `MLKEM1024`, `SecP384r1MLKEM1024` and `secp384r1`. Set `-Djdk.tls.namedGroups` to use your own list.
+* Only AES-256-GCM cipher suites stay enabled.
+
+What to expect:
+
+* HTTPS and WSS can use post-quantum key exchange over TLS 1.3. Clients that support neither ML-KEM-1024 group, which includes many browsers, fall back to classical `secp384r1`. They do not get the `X25519MLKEM768` protection they would have without the profile.
+* RTMPS stays on TLS 1.2 (see the TLS 1.3 note above), so it has no post-quantum key exchange.
+* Clients without `secp384r1` or AES-256-GCM support cannot connect.
+* ML-DSA-87 certificates do not work yet. Use an ECDSA P-384 certificate:
+
+```sh
+keytool -genkeypair -alias red5 -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -validity 365 \
+  -dname "CN=your.host.name" -ext "SAN=dns:your.host.name" -storetype PKCS12 -keystore conf/keystore.p12
+keytool -exportcert -rfc -alias red5 -keystore conf/keystore.p12 -file conf/red5.crt
+keytool -importcert -noprompt -alias red5 -file conf/red5.crt -storetype PKCS12 -keystore conf/truststore.p12
+```
+
+Point `rtmps.keystorefile` and `rtmps.truststorefile` in `red5.properties` at the two files. For HTTPS, also set `keystoreType` and `truststoreType` to `PKCS12` in `jee-container.xml`. HTTPS does not start if the truststore holds no certificate entry.
+
+* RTMPE is not covered; it uses DH and RC4 by design.

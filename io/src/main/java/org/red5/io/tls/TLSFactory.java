@@ -114,14 +114,14 @@ public class TLSFactory {
             log.error("Failed to load truststore: {}", truststorePath, e);
             throw e;
         }
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance("SunX509");
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         try {
             kmf.init(ks, passphrase);
         } catch (UnrecoverableKeyException e) {
             log.error("Failed to initialize KeyManagerFactory with keystore: {}", keystorePath, e);
             throw e;
         }
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance("SunX509");
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -152,7 +152,7 @@ public class TLSFactory {
             log.error("Failed to load truststore: {}", truststorePath, e);
             throw e;
         }
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance("SunX509");
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         try {
             PrivateKey privateKey = (PrivateKey) ks.getKey("privatekey", passphrase);
             log.debug("Private key present: {} algorithm: {}", privateKey != null, privateKey != null ? privateKey.getAlgorithm() : null);
@@ -161,7 +161,7 @@ public class TLSFactory {
             log.error("Failed to initialize KeyManagerFactory with keystore: {}", keystorePath, e);
             throw e;
         }
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance("SunX509");
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -191,9 +191,9 @@ public class TLSFactory {
         try (FileInputStream fis = new FileInputStream(truststorePath)) {
             ts.load(fis, trustStorePassphrase);
         }
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance("SunX509");
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, keyStrorePassphrase);
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance("SunX509");
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -217,9 +217,9 @@ public class TLSFactory {
         KeyStore ts = KeyStore.getInstance(storeType);
         ks.load(keystoreInput, keyStrorePassphrase);
         ts.load(truststoreInput, trustStorePassphrase);
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance("SunX509");
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, keyStrorePassphrase);
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance("SunX509");
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);

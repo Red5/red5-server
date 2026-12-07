@@ -28,6 +28,15 @@ echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" >"${OUT}/s_client
 grep -q "New, ${EXPECT_TLS}," "${OUT}/s_client_default.log" || { cat "${OUT}/s_client_default.log"; fail "expected ${EXPECT_TLS} to be negotiated"; }
 echo "prober: negotiated ${EXPECT_TLS}"
 
+# the CNSA profile must refuse AES-128, which the server accepts without it
+if echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256 >"${OUT}/s_client_aes128.log" 2>&1; then
+    [[ "${TLS_PROFILE:-}" != "cnsa" ]] || fail "AES-128 accepted although the CNSA profile is on"
+    echo "prober: AES-128 accepted (no TLS profile)"
+else
+    [[ "${TLS_PROFILE:-}" == "cnsa" ]] || { cat "${OUT}/s_client_aes128.log"; fail "AES-128 refused without a TLS profile"; }
+    echo "prober: AES-128 refused (CNSA profile)"
+fi
+
 # give the publisher time to send its sequence headers
 sleep 5
 

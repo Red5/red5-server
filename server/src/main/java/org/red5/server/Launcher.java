@@ -7,6 +7,7 @@
 
 package org.red5.server;
 
+import org.red5.server.tls.CnsaProfile;
 import org.red5.logging.Red5LoggerFactory;
 import org.red5.server.api.Red5;
 import org.slf4j.Logger;
@@ -51,6 +52,8 @@ public class Launcher {
         if (log.isDebugEnabled()) {
             log.debug("fmsVer: {}", Red5.getFMSVersion());
         }
+        // optional TLS profile; must be in place before anything sets up TLS
+        CnsaProfile.applyFromSystemProperty();
         // create red5 app context
         @SuppressWarnings("resource")
         FileSystemXmlApplicationContext root = new FileSystemXmlApplicationContext(new String[] { "classpath:/red5.xml" }, false);

@@ -14,6 +14,7 @@
 #   PUBLISH_DURATION  seconds the publisher streams (default 30)
 #   MIN_FRAMES        minimum decoded frames the subscriber must see (default 30)
 #   EXPECT_TLS        TLS version the clients must negotiate (default TLSv1.2)
+#   TLS_PROFILE       set to cnsa to run Red5 with -Dred5.tls.profile=cnsa
 #   RED5_DEBUG_OPTS   extra JVM options for Red5, e.g. -Djavax.net.debug=ssl:handshake
 #   KEEP_UP=1         leave the compose stack running after the test for inspection
 set -euo pipefail

@@ -7,7 +7,7 @@ services:
       context: .
       dockerfile: Dockerfile.red5
     environment:
-      JAVA_OPTS: "-Xms256m -Xmx512m ${RED5_DEBUG_OPTS:-}"
+      JAVA_OPTS: "-Xms256m -Xmx512m ${TLS_PROFILE:+-Dred5.tls.profile=${TLS_PROFILE}} ${RED5_DEBUG_OPTS:-}"
     healthcheck:
       test: ["CMD", "bash", "-c", ":</dev/tcp/127.0.0.1/8443 && :</dev/tcp/127.0.0.1/1935"]
       interval: 3s
@@ -42,4 +42,5 @@ services:
       RTMPS_PORT: "8443"
       MIN_FRAMES: "${MIN_FRAMES:-30}"
       EXPECT_TLS: "${EXPECT_TLS:-TLSv1.2}"
+      TLS_PROFILE: "${TLS_PROFILE:-}"
     command: ["/scripts/probe.sh"]
