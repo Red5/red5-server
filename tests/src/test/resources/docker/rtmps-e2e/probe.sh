@@ -28,6 +28,24 @@ echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" >"${OUT}/s_client
 grep -q "New, ${EXPECT_TLS}," "${OUT}/s_client_default.log" || { cat "${OUT}/s_client_default.log"; fail "expected ${EXPECT_TLS} to be negotiated"; }
 echo "prober: negotiated ${EXPECT_TLS}"
 
+# the CNSA profile must refuse AES-128, which the server accepts without it
+if echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" -tls1_2 -cipher ECDHE-RSA-AES128-GCM-SHA256 >"${OUT}/s_client_aes128.log" 2>&1; then
+    [[ "${TLS_PROFILE:-}" != "cnsa" ]] || fail "AES-128 accepted although the CNSA profile is on"
+    echo "prober: AES-128 accepted (no TLS profile)"
+else
+    [[ "${TLS_PROFILE:-}" == "cnsa" ]] || { cat "${OUT}/s_client_aes128.log"; fail "AES-128 refused without a TLS profile"; }
+    echo "prober: AES-128 refused (CNSA profile)"
+fi
+
+# with the profile an unrestricted client must end up on AES-256-GCM, and ChaCha20 must be refused
+if [[ "${TLS_PROFILE:-}" == "cnsa" ]]; then
+    grep -q "Cipher is .*AES256-GCM-SHA384" "${OUT}/s_client_default.log" || { cat "${OUT}/s_client_default.log"; fail "CNSA profile negotiated something other than AES-256-GCM"; }
+    if echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" -tls1_2 -cipher ECDHE-RSA-CHACHA20-POLY1305 >"${OUT}/s_client_chacha.log" 2>&1; then
+        fail "ChaCha20 accepted although the CNSA profile is on"
+    fi
+    echo "prober: AES-256-GCM negotiated, ChaCha20 refused"
+fi
+
 # give the publisher time to send its sequence headers
 sleep 5
 

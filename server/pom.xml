@@ -57,6 +57,10 @@
     </build>
     <dependencies>
         <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bctls-jdk18on</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.red5</groupId>
             <artifactId>red5-io</artifactId>
         </dependency>
