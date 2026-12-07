@@ -301,4 +301,4 @@ Set `PUBLISH_DURATION`, `MIN_FRAMES`, `RED5_TARBALL`, or `KEEP_UP=1` to adjust t
 
 ## CNSA 2.0 oriented TLS profile
 
-RTMPS follows the opt-in profile selected with `-Dred5.tls.profile=cnsa`: only AES-256-GCM suites and the `secp384r1` curve remain, on TLSv1.2, so there is no post-quantum key exchange. Setup and limitations are described in [README.md](README.md#cnsa-20-oriented-tls-profile).
+RTMPS follows the opt-in profile selected with `-Dred5.tls.profile=cnsa`: only AES-256-GCM suites, SHA-384 or stronger signatures and the `secp384r1` curve remain, on TLSv1.2, so there is no post-quantum key exchange. Setup and limitations are described in [README.md](README.md#cnsa-20-oriented-tls-profile).

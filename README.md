@@ -91,16 +91,22 @@ When upgrading from a release that offered TLSv1.2 only: `protocols` and `cipher
 
 Red5 has an opt-in profile that follows NSA's CNSA 2.0 suite as closely as the available libraries allow. **It is not a compliance claim**: ML-DSA-87 certificates do not work yet and RTMPS has no post-quantum key exchange.
 
-With the profile on, for every TLS connection in the server's JVM, outbound ones included:
+With the profile on, for TLS connections in the server's JVM, outbound ones included:
 
 * Bouncy Castle replaces Java's TLS provider.
 * Key exchange is limited to `MLKEM1024`, `SecP384r1MLKEM1024` and `secp384r1`.
-* Only AES-256-GCM cipher suites stay enabled.
+* Only AES-256-GCM cipher suites with an ephemeral key exchange stay enabled.
+* Handshake signatures need SHA-384 or stronger.
+
+Code that asks for another TLS provider by name, native TLS libraries (for example OpenSSL) and anything that sets up TLS before Red5 starts, such as a remote JMX agent, are not covered.
 
 #### Before you turn it on
 
+* **Services that Red5 calls need certificate chains signed with SHA-384 or stronger.** Outbound connections to a SHA-256 signed certificate are refused, and many public authorities sign RSA certificates that way. Check with `openssl x509 -noout -text` and look at `Signature Algorithm`. To allow them, set `-Djdk.tls.client.SignatureSchemes` to a list that includes SHA-256 schemes.
+* Red5 still serves your own certificate if it is signed with SHA-256 and the client accepts that, so check it yourself. Clients that insist on CNSA algorithms will reject it.
+* Certificate key sizes are not enforced. Use ECDSA P-384, or RSA of at least 3072 bits.
 * Clients that support neither ML-KEM-1024 group, which includes many browsers, fall back to classical `secp384r1`. They lose the `X25519MLKEM768` post-quantum protection they get without the profile.
-* Clients without `secp384r1` or AES-256-GCM cannot connect, and services that Red5 calls must support them too.
+* Clients without `secp384r1`, AES-256-GCM or SHA-384 signatures cannot connect, and services that Red5 calls must support them too.
 * RTMPS stays on TLSv1.2 (see [RTMPS.md](RTMPS.md)).
 * RTMPE is not covered; it uses DH and RC4 by design.
 
@@ -141,7 +147,7 @@ Linux and macOS:
 JAVA_OPTS="-Dred5.tls.profile=cnsa" ./red5.sh
 ```
 
-Linux service (`red5.service`), run `sudo systemctl edit red5`, add the following, then `sudo systemctl restart red5`:
+Linux service (`red5.service`), run `sudo systemctl edit red5`, add the following, then `sudo systemctl restart red5`. This applies only to starts through systemd; running `/etc/init.d/red5` by hand starts without the profile.
 
 ```ini
 [Service]
@@ -155,7 +161,7 @@ set "JAVA_OPTS=-Dred5.tls.profile=cnsa"
 red5.bat
 ```
 
-Windows service, from an administrator prompt in the Red5 directory, then restart the service:
+Windows service, from an administrator prompt in the Red5 directory, then restart the service (`prunsrv.exe` may be in the `amd64` subdirectory):
 
 ```bat
 prunsrv.exe //US//Red5 ++JvmOptions=-Dred5.tls.profile=cnsa
@@ -169,13 +175,21 @@ The log shows this at startup:
 CNSA TLS profile applied, named groups: MLKEM1024,SecP384r1MLKEM1024,secp384r1
 ```
 
-An AES-128 client must now be refused. This command should fail with a handshake error:
+A normal client must now negotiate AES-256-GCM with a SHA-384 or stronger signature:
 
 ```sh
-openssl s_client -connect localhost:5443 -tls1_2 -cipher ECDHE-ECDSA-AES128-GCM-SHA256 </dev/null
+openssl s_client -connect localhost:5443 -tls1_2 </dev/null | grep -E 'Cipher is|Peer signing digest'
 ```
 
-A misspelled profile name aborts startup with `Unknown red5.tls.profile` rather than running without the profile. The exit status can still be 0, so check the log; a service manager may not report the failure. To use your own key exchange list, add `-Djdk.tls.namedGroups=...`; it takes precedence over the profile's list. Bouncy Castle logs an error for each client refused because it offers none of the groups.
+and one that only offers weaker ciphers must be refused with a handshake error:
+
+```sh
+openssl s_client -connect localhost:5443 -tls1_2 -cipher 'AES128:CHACHA20' </dev/null
+```
+
+A misspelled profile name aborts startup with `Unknown red5.tls.profile` rather than running without the profile. The exit status can still be 0, so check the log; a service manager may not report the failure.
+
+Your own settings take precedence over the profile's: `-Djdk.tls.namedGroups` for key exchange, and `-Djdk.tls.server.SignatureSchemes` and `-Djdk.tls.client.SignatureSchemes` for signatures. Check them carefully: a mistyped group name does not stop startup. Bouncy Castle logs an error for each client it cannot agree a group with.
 
 ## Docker RTMP Integration Test
 

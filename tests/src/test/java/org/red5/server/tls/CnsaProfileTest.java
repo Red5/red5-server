@@ -20,6 +20,8 @@ import java.security.Provider;
 import java.security.Security;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
@@ -102,6 +104,44 @@ public class CnsaProfileTest {
     public void testTls12KeepsOnlyAes256Gcm() throws Exception {
         assertTrue(jdk(profile.https, "TLSv1.2", AES256_12, "secp384r1"));
         assertFalse(jdk(profile.https, "TLSv1.2", "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "secp384r1"));
+    }
+
+    @Test
+    public void testOnlyAes256GcmSuitesAreOffered() {
+        // TLS_AES_256_GCM_SHA384, the ECDHE ECDSA and RSA AES-256-GCM suites, and the renegotiation marker
+        Set<String> allowed = Set.of("1302", "c02c", "c030", "00ff");
+        Set<String> extra = new TreeSet<>(profile.suites);
+        extra.removeAll(allowed);
+        assertEquals("suite ids that should be disabled", Set.of(), extra);
+        assertTrue(profile.suites.containsAll(Set.of("1302", "c02c", "c030")));
+    }
+
+    @Test
+    public void testRefusesChaChaAndOtherCiphers() throws Exception {
+        for (int port : new int[] { profile.https, profile.rtmps }) {
+            assertFalse(jdk(port, "TLSv1.2", "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", "secp384r1"));
+            assertFalse(bouncyCastle(port, "TLSv1.2", "TLS_ECDHE_ECDSA_WITH_AES_128_CCM", "secp384r1"));
+            assertFalse(bouncyCastle(port, "TLSv1.2", "TLS_ECDHE_ECDSA_WITH_CAMELLIA_256_CBC_SHA384", "secp384r1"));
+        }
+        assertFalse(jdk(profile.https, "TLSv1.3", "TLS_CHACHA20_POLY1305_SHA256", "secp384r1"));
+    }
+
+    @Test
+    public void testSignaturesBelowSha384AreNotOffered() {
+        for (String offered : List.of(profile.clientSchemes, profile.serverSchemes)) {
+            assertTrue(offered, offered.contains("SHA384withECDSA"));
+            assertFalse(offered, offered.contains("SHA1") || offered.contains("SHA224") || offered.contains("SHA256"));
+        }
+    }
+
+    @Test
+    public void testOperatorSignatureSchemesAreKept() throws Exception {
+        Server server = new Server("-Dred5.tls.profile=cnsa", "-Djdk.tls.server.SignatureSchemes=ecdsa_secp384r1_sha384,ecdsa_secp256r1_sha256");
+        try {
+            assertTrue(server.serverSchemes, server.serverSchemes.contains("SHA256withECDSA"));
+        } finally {
+            server.stop();
+        }
     }
 
     @Test
@@ -189,6 +229,10 @@ public class CnsaProfileTest {
 
         private String outbound;
 
+        private Set<String> suites = Set.of();
+
+        private String clientSchemes, serverSchemes;
+
         Server(String... options) throws Exception {
             List<String> command = new ArrayList<>(List.of(java("java")));
             command.addAll(List.of(options));
@@ -199,6 +243,15 @@ public class CnsaProfileTest {
             for (String line = out.readLine(); line != null; line = out.readLine()) {
                 if (line.startsWith("OUTBOUND ")) {
                     outbound = line.substring("OUTBOUND ".length());
+                }
+                if (line.startsWith("SUITES ")) {
+                    suites = Set.of(line.substring("SUITES ".length()).split(","));
+                }
+                if (line.startsWith("CLIENT-SCHEMES ")) {
+                    clientSchemes = line.substring("CLIENT-SCHEMES ".length());
+                }
+                if (line.startsWith("SERVER-SCHEMES ")) {
+                    serverSchemes = line.substring("SERVER-SCHEMES ".length());
                 }
                 if (line.startsWith("PORTS ")) {
                     String[] ports = line.split(" ");

@@ -22,7 +22,7 @@ RUN set -eu; \
         -e 's#^rtmps.truststorefile=.*#rtmps.truststorefile=conf/rtmps_truststore.p12#' \
         conf/red5.properties; \
     grep -q '^rtmps.keystorefile=conf/rtmps_keystore.p12' conf/red5.properties; \
-    keytool -genkeypair -alias red5 -keyalg RSA -keysize 2048 -validity 3650 \
+    keytool -genkeypair -alias red5 -keyalg RSA -keysize 3072 -sigalg SHA384withRSA -validity 3650 \
         -dname "CN=red5, OU=e2e, O=Red5, C=US" \
         -ext "SAN=dns:red5,dns:localhost,ip:127.0.0.1" \
         -storetype PKCS12 -keystore conf/rtmps_keystore.p12 \

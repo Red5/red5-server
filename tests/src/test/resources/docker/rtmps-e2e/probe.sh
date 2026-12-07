@@ -37,6 +37,15 @@ else
     echo "prober: AES-128 refused (CNSA profile)"
 fi
 
+# with the profile an unrestricted client must end up on AES-256-GCM, and ChaCha20 must be refused
+if [[ "${TLS_PROFILE:-}" == "cnsa" ]]; then
+    grep -q "Cipher is .*AES256-GCM-SHA384" "${OUT}/s_client_default.log" || { cat "${OUT}/s_client_default.log"; fail "CNSA profile negotiated something other than AES-256-GCM"; }
+    if echo | openssl s_client -connect "${RTMPS_HOST}:${RTMPS_PORT}" -tls1_2 -cipher ECDHE-RSA-CHACHA20-POLY1305 >"${OUT}/s_client_chacha.log" 2>&1; then
+        fail "ChaCha20 accepted although the CNSA profile is on"
+    fi
+    echo "prober: AES-256-GCM negotiated, ChaCha20 refused"
+fi
+
 # give the publisher time to send its sequence headers
 sleep 5
 

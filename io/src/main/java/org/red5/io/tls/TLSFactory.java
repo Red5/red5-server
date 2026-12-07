@@ -63,6 +63,14 @@ public class TLSFactory {
 
     private static String passwd = "password123";
 
+    /**
+     * Trust validator to use. It stays on SunX509 unless a TLS profile is selected, because the profile's TLS provider needs its own.
+     */
+    static String trustAlgorithm() {
+        String profile = System.getProperty("red5.tls.profile");
+        return profile == null || profile.isBlank() ? "SunX509" : TrustManagerFactory.getDefaultAlgorithm();
+    }
+
     static {
         if (isDebug) {
             if (isTrace) {
@@ -121,7 +129,7 @@ public class TLSFactory {
             log.error("Failed to initialize KeyManagerFactory with keystore: {}", keystorePath, e);
             throw e;
         }
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(trustAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -161,7 +169,7 @@ public class TLSFactory {
             log.error("Failed to initialize KeyManagerFactory with keystore: {}", keystorePath, e);
             throw e;
         }
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(trustAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -193,7 +201,7 @@ public class TLSFactory {
         }
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, keyStrorePassphrase);
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(trustAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
@@ -219,7 +227,7 @@ public class TLSFactory {
         ts.load(truststoreInput, trustStorePassphrase);
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(ks, keyStrorePassphrase);
-        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(trustAlgorithm());
         tmf.init(ts);
         SSLContext sslCtx = SSLContext.getInstance(PROTOCOL_VERSION);
         sslCtx.init(kmf.getKeyManagers(), tmf.getTrustManagers(), RANDOM);
