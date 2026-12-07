@@ -14,7 +14,9 @@
             
         Connection properties available for TomcatConnector in Red5 2.0.10:
             protocols="TLSv1.2,TLSv1.3"
-            ciphers="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+            ciphers="TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" (TLS 1.2 suites only)
+            
+        protocols defaults to "TLSv1.2,TLSv1.3"
     -->
     <bean id="tomcat.server" class="org.red5.server.tomcat.TomcatLoader" depends-on="context.loader" lazy-init="true">
         <property name="secureEnabled" value="${secure.enabled}" />

@@ -124,22 +124,12 @@ public class TomcatConnector {
                 } else {
                     sslHostConfig.setTruststoreType("JKS");
                 }
-                // set the protocols
-                if (connectionProperties.containsKey("protocols")) {
-                    String[] protocols = connectionProperties.get("protocols").split(",");
-                    //sslHostConfig.setProtocols(protocols);
-                    sslHostConfig.setEnabledProtocols(protocols);
-                } else {
-                    sslHostConfig.setProtocols("TLSv1.2");
-                    sslHostConfig.setEnabledProtocols(new String[] { "TLSv1.2" });
-                }
-                // set the ciphers
+                // Tomcat derives the enabled protocols and ciphers from these at start up
+                // Tomcat logs a warning for each comma separated entry, so join them with "+"
+                sslHostConfig.setProtocols(connectionProperties.getOrDefault("protocols", "TLSv1.2,TLSv1.3").replaceAll(",(?!\\s*[+-])", "+"));
+                // cipher suites for TLS 1.2 and below; Tomcat with JSSE does not allow restricting the TLS 1.3 suites
                 if (connectionProperties.containsKey("ciphers")) {
-                    String[] ciphers = connectionProperties.get("ciphers").split(",");
-                    //sslHostConfig.setCiphers(ciphers);
-                    sslHostConfig.setEnabledCiphers(ciphers);
-                } else {
-                    //sslHostConfig.setCiphers("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384");
+                    sslHostConfig.setCiphers(connectionProperties.get("ciphers"));
                 }
                 // dont allow unsafe renegotiation
                 sslHostConfig.setInsecureRenegotiation(!secure);
