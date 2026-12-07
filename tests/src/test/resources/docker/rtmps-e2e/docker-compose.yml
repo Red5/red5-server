@@ -25,7 +25,6 @@ services:
     environment:
       RTMPS_URL: "rtmps://red5:8443/live/rtmpstest"
       PUBLISH_DURATION: "${PUBLISH_DURATION:-30}"
-      OPENSSL_CONF: "${CLIENT_OPENSSL_CONF:-/etc/ssl/openssl.cnf}"
     command: ["/scripts/publish.sh"]
 
   prober:
@@ -42,6 +41,5 @@ services:
       RTMPS_HOST: "red5"
       RTMPS_PORT: "8443"
       MIN_FRAMES: "${MIN_FRAMES:-30}"
-      OPENSSL_CONF: "${CLIENT_OPENSSL_CONF:-/etc/ssl/openssl.cnf}"
-      EXPECT_TLS: "${EXPECT_TLS:-TLSv1.3}"
+      EXPECT_TLS: "${EXPECT_TLS:-TLSv1.2}"
     command: ["/scripts/probe.sh"]

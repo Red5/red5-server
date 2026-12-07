@@ -7,7 +7,7 @@ set -uo pipefail
 RTMPS_HOST="${RTMPS_HOST:-red5}"
 RTMPS_PORT="${RTMPS_PORT:-8443}"
 MIN_FRAMES="${MIN_FRAMES:-30}"
-EXPECT_TLS="${EXPECT_TLS:-TLSv1.3}"
+EXPECT_TLS="${EXPECT_TLS:-TLSv1.2}"
 OUT=/tmp/probe
 mkdir -p "${OUT}"
 

@@ -70,9 +70,10 @@ public class RTMPSMinaIoHandler extends RTMPMinaIoHandler {
     private String[] cipherSuites;
 
     /**
-     * Names of the protocol versions which are currently enabled for use. Defaults to TLSv1.3 and TLSv1.2.
+     * Names of the protocol versions which are currently enabled for use. Defaults to TLSv1.2. TLSv1.3 can be added, but MINA 2.2.10 corrupts the
+     * stream when the JDK updates the TLS 1.3 keys (jdk.tls.keyLimits, 128 GiB sent on one connection for AES-GCM).
      */
-    private String[] protocols = new String[] { "TLSv1.3", "TLSv1.2" };
+    private String[] protocols = new String[] { "TLSv1.2" };
 
     /**
      * Use client (or server) mode when handshaking.

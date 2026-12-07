@@ -185,7 +185,9 @@ On a server where RTMPS will be employed, two files in `conf` must be updated: `
 </bean>
 ```
 
-By default RTMPS accepts TLSv1.3 and TLSv1.2. To modify the ciphers and / or protocols in the  `rtmpsMinaIoHandler` bean in `red5-core.xml`, see the example below:
+By default RTMPS accepts TLSv1.2 only. TLSv1.3 can be enabled with the `protocols` property, but MINA 2.2.10 has a bug that corrupts the stream when Java updates the TLS 1.3 keys, which by default happens after 128 GiB has been sent on one connection (about 2 days at 6 Mbps). Leave TLSv1.3 off for long running RTMPS connections.
+
+To modify the ciphers and / or protocols in the  `rtmpsMinaIoHandler` bean in `red5-core.xml`, see the example below:
 
 ```xml
 <bean id="rtmpsMinaIoHandler" class="org.red5.server.net.rtmps.RTMPSMinaIoHandler">
@@ -196,13 +198,11 @@ By default RTMPS accepts TLSv1.3 and TLSv1.2. To modify the ciphers and / or pro
     <property name="truststorePath" value="${rtmps.truststorefile}" />
     <property name="cipherSuites">
         <array>
-            <value>TLS_AES_256_GCM_SHA384</value>
             <value>TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384</value>
         </array>
     </property>
     <property name="protocols">
         <array>
-            <value>TLSv1.3</value>
             <value>TLSv1.2</value>
         </array>
     </property>

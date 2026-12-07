@@ -13,8 +13,7 @@
 #   RED5_TARBALL      path to a red5-server-*.tar.gz (default: newest under server/target, built if absent)
 #   PUBLISH_DURATION  seconds the publisher streams (default 30)
 #   MIN_FRAMES        minimum decoded frames the subscriber must see (default 30)
-#   EXPECT_TLS        TLS version the clients must negotiate (default TLSv1.3)
-#   CLIENT_OPENSSL_CONF  OpenSSL config for the client containers; /scripts/tls12.cnf caps them at TLS 1.2
+#   EXPECT_TLS        TLS version the clients must negotiate (default TLSv1.2)
 #   RED5_DEBUG_OPTS   extra JVM options for Red5, e.g. -Djavax.net.debug=ssl:handshake
 #   KEEP_UP=1         leave the compose stack running after the test for inspection
 set -euo pipefail
@@ -52,7 +51,7 @@ rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}/red5"
 tar -xzf "${TARBALL}" -C "${BUILD_DIR}/red5" --strip-components=1
 cp "${SRC_DIR}"/docker-compose.yml "${SRC_DIR}"/Dockerfile.red5 "${SRC_DIR}"/Dockerfile.ffmpeg \
-   "${SRC_DIR}"/publish.sh "${SRC_DIR}"/probe.sh "${SRC_DIR}"/tls12.cnf "${BUILD_DIR}/"
+   "${SRC_DIR}"/publish.sh "${SRC_DIR}"/probe.sh "${BUILD_DIR}/"
 
 compose() {
     docker compose -p "${PROJECT}" -f "${BUILD_DIR}/docker-compose.yml" "$@"

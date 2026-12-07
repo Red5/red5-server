@@ -11,9 +11,12 @@ import org.red5.io.tls.TLSFactory;
  */
 public class RTMPSTlsDefaultsTest {
 
+    /**
+     * TLS 1.3 stays off by default while MINA 2.2.10 corrupts the stream at the JDK's key update limit.
+     */
     @Test
     public void testDefaultProtocols() {
-        assertArrayEquals(new String[] { "TLSv1.3", "TLSv1.2" }, new RTMPSMinaIoHandler().getProtocols());
+        assertArrayEquals(new String[] { "TLSv1.2" }, new RTMPSMinaIoHandler().getProtocols());
     }
 
     @Test
