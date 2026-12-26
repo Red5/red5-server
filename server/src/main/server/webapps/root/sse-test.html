@@ -143,7 +143,11 @@
             const timestamp = new Date().toLocaleTimeString();
             const eventEl = document.createElement('div');
             eventEl.className = 'event ' + eventType;
-            eventEl.innerHTML = `<span class="timestamp">[${timestamp}]</span> ${message}`;
+            const timeEl = document.createElement('span');
+            timeEl.className = 'timestamp';
+            timeEl.textContent = `[${timestamp}]`;
+            // event data comes from other clients, so it must not be parsed as HTML
+            eventEl.append(timeEl, ` ${message}`);
             logEl.appendChild(eventEl);
             logEl.scrollTop = logEl.scrollHeight;
         }
