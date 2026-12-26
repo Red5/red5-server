@@ -58,55 +58,6 @@ Always compile and test from the project root using `mvn clean test` or the appr
 
 ## Project Architecture
 
-### Module Structure
-- **`common/`** - Core RTMP protocol implementation, codecs, SSE interfaces, and shared utilities
-- **`io/`** - I/O operations, file formats (FLV, MP4), AMF encoding/decoding
-- **`server/`** - Server application framework, scope management, SSE implementation, Spring integration
-- **`servlet/`** - Servlet components including RTMPT support
-- **`client/`** - RTMP client implementation for outbound connections
-- **`service/`** - System service and daemon integration
-- **`tests/`** - Integration and unit tests
-
-### Key Components
-
-#### RTMP Protocol Stack
-Core RTMP implementation in `common/src/main/java/org/red5/server/net/rtmp/`:
-- **`codec/`** - Protocol encoding/decoding (RTMPProtocolDecoder/Encoder, RTMP state)
-- **`message/`** - RTMP message and packet structures
-- **`event/`** - RTMP events (Audio/VideoData, Invoke, Notify, etc.)
-- **`status/`** - Status codes and error handling
-
-#### Server Framework
-Application server in `server/src/main/java/org/red5/server/`:
-- **`scope/`** - Hierarchical scope management (Global/Web/Room scopes)
-- **`adapter/`** - Application adapters and lifecycle management
-- **`stream/`** - Stream services (broadcast, playback, recording)
-- **`so/`** - Shared Object implementation
-- **`messaging/`** - Internal messaging and pipe system
-
-#### I/O and Media
-Media handling in `io/src/main/java/org/red5/io/`:
-- **`flv/`**, **`mp4/`** - Media container support
-- **`amf/`**, **`amf3/`** - Action Message Format serialization
-- **`object/`** - Object serialization framework
-
-#### Server-Sent Events (SSE)
-SSE implementation for real-time server-to-client communication:
-- **`common/.../net/sse/`** - Core interfaces (`ISSEService`, `SSEConnection`, `SSEEvent`)
-- **`server/.../net/sse/`** - Implementation (`SSEServlet`, `SSEManager`, `SSEService`)
-- **`server/.../adapter/SSEApplicationAdapter`** - Red5 application adapter with built-in SSE support
-- Features: W3C SSE compliance, connection management, keep-alive support, scope integration, CORS support
-
-### Technology Stack
-- **Java 25** (minimum requirement)
-- **Maven 3.6+** for build management
-- **Spring Framework 6.2.x** for dependency injection and application context
-- **Tomcat 11.0.x** (embedded) for servlet container
-- **Logback 1.5.x / SLF4J 2.0.x** for logging
-- **Apache MINA 2.x** for network I/O
-- **Caffeine 3.1.8** for high-performance caching
-- **JUnit 4** for testing
-
 ### Caching Implementation
 Red5 uses **Caffeine** for high-performance caching:
 
@@ -191,14 +142,6 @@ RTMP protocol security enhancements (see `SECURITY_FIXES_SUMMARY.md` for details
 2. Line endings enforced as LF (Linux/Mac style)
 3. Tests should be written for new functionality
 4. Use `mvn formatter:format` before committing
-
-### Key Interfaces
-- **`IApplication`** - Application lifecycle and event handling
-- **`IScope`** - Scope hierarchy management
-- **`IConnection`** - Client connection abstraction
-- **`IStream`** - Stream operations (publish/play)
-- **`ISharedObject`** - Shared object management
-- **`ISSEService`** - Server-Sent Events service interface
 
 ## Debugging Guidelines
 
