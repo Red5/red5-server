@@ -5,6 +5,12 @@ queries:
   # Red5's own rules for RTMP and AMF input
   - uses: ./.github/codeql/queries
 
+# Red5 logs client-supplied values such as stream names throughout, so this rule
+# buried the other findings.
+query-filters:
+  - exclude:
+      id: java/log-injection
+
 # Vendored or generated files. This only affects languages analyzed without a
 # build (JavaScript); Java coverage is decided by what Maven compiles.
 paths-ignore:
