@@ -553,14 +553,14 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
     public boolean hasMoreTags() {
         try {
             lock.lockInterruptibly();
-            return getRemainingBytes() > 4;
         } catch (InterruptedException e) {
             log.warn("Exception acquiring lock", e);
             return false;
+        }
+        try {
+            return getRemainingBytes() > 4;
         } finally {
-            if (lock.isLocked()) {
-                lock.unlock();
-            }
+            lock.unlock();
         }
     }
 
@@ -621,6 +621,11 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         ITag tag = null;
         try {
             lock.lockInterruptibly();
+        } catch (InterruptedException e) {
+            log.warn("Exception acquiring lock", e);
+            return null;
+        }
+        try {
             long oldPos = getCurrentPosition();
             tag = readTagHeader();
             if (tag != null) {
@@ -715,12 +720,8 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         } catch (UnsupportedDataTypeException e) {
             log.warn("readTag", e);
             close();
-        } catch (InterruptedException e) {
-            log.warn("Exception acquiring lock", e);
         } finally {
-            if (lock.isLocked()) {
-                lock.unlock();
-            }
+            lock.unlock();
         }
         return tag;
     }
@@ -729,8 +730,8 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
     @Override
     public void close() {
         log.debug("Reader close: {}", file != null ? file.getName() : "buffer");
+        lock.lock();
         try {
-            lock.lock();
             if (in != null) {
                 in.free();
                 in = null;
@@ -747,9 +748,7 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
             }
             log.debug("Reader closed: {}", file != null ? file.getName() : "buffer");
         } finally {
-            if (lock.isLocked()) {
-                lock.unlock();
-            }
+            lock.unlock();
         }
     }
 
@@ -765,6 +764,11 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         }
         try {
             lock.lockInterruptibly();
+        } catch (InterruptedException e) {
+            log.warn("Exception acquiring lock", e);
+            return keyframeMeta;
+        }
+        try {
             // check for cached keyframe informations
             if (keyframeCache != null) {
                 keyframeMeta = keyframeCache.loadKeyFrameMeta(file);
@@ -881,12 +885,8 @@ public class FLVReader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
             if (keyframeCache != null) {
                 keyframeCache.saveKeyFrameMeta(file, keyframeMeta);
             }
-        } catch (InterruptedException e) {
-            log.warn("Exception acquiring lock", e);
         } finally {
-            if (lock.isLocked()) {
-                lock.unlock();
-            }
+            lock.unlock();
         }
         return keyframeMeta;
     }
