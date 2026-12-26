@@ -4,10 +4,11 @@ import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
@@ -51,7 +52,9 @@ public class CertificateGrabber {
      * Retrieves the full certificate chain from the specified host and port, including intermediate CA certificates, and saves it
      * to the given PEM file.
      * <p>
-     * The chain is accepted WITHOUT verification, so whoever answers on the network at that moment is the one recorded. Only use
+     * The handshake is refused once the chain has been received, so no session is established with the unverified server.
+     * <p>
+     * The chain is recorded WITHOUT verification, so whoever answers on the network at that moment is the one recorded. Only use
      * this for explicit trust-on-first-use enrollment, and compare the logged SHA-256 fingerprint with one obtained out of band.
      *
      * @param host the hostname to connect to
@@ -61,38 +64,31 @@ public class CertificateGrabber {
      * @throws Exception if an error occurs while retrieving certificates
      */
     public static X509Certificate[] retrieveCertificate(String host, int port, String pemFile) throws Exception {
-        // Create a trust manager that accepts all certificates (for retrieval only)
-        TrustManager[] trustManagers = new TrustManager[] { new X509TrustManager() {
-            public void checkClientTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            public X509Certificate[] getAcceptedIssuers() {
-                return new X509Certificate[0];
-            }
-        } };
+        ChainRecorder recorder = new ChainRecorder();
         // Create SSL context
         SSLContext sslContext = SSLContext.getInstance("TLS");
-        sslContext.init(null, trustManagers, null);
+        sslContext.init(null, new TrustManager[] { recorder }, null);
         // Connect to the server
         SSLSocketFactory factory = sslContext.getSocketFactory();
         try (SSLSocket socket = (SSLSocket) factory.createSocket(host, port)) {
-            socket.startHandshake();
+            try {
+                socket.startHandshake();
+            } catch (SSLException e) {
+                // expected once the chain is recorded, anything earlier is a real failure
+                if (recorder.chain == null) {
+                    throw e;
+                }
+            }
             // Get the full certificate chain
-            SSLSession session = socket.getSession();
-            Certificate[] certs = session.getPeerCertificates();
-            if (certs == null || certs.length == 0) {
+            X509Certificate[] chain = recorder.chain;
+            if (chain == null || chain.length == 0) {
                 throw new IllegalStateException("No certificates presented by " + host + ":" + port);
             }
-            X509Certificate[] chain = new X509Certificate[certs.length];
-            for (int i = 0; i < certs.length; i++) {
-                chain[i] = (X509Certificate) certs[i];
+            for (int i = 0; i < chain.length; i++) {
                 log.debug("Certificate[{}] subject: {} issuer: {} serial: {} valid: {} to {}", i, chain[i].getSubjectX500Principal(), chain[i].getIssuerX500Principal(), chain[i].getSerialNumber(), chain[i].getNotBefore(), chain[i].getNotAfter());
             }
             // Save all certificates in the chain to a single PEM file
-            saveCertificateChain(certs, pemFile);
+            saveCertificateChain(chain, pemFile);
             log.warn("Trusting unverified certificate for {}:{} subject: {} SHA-256: {}", host, port, chain[0].getSubjectX500Principal(), fingerprint(chain[0]));
             return chain;
         }
@@ -158,6 +154,31 @@ public class CertificateGrabber {
             pw.println("-----END CERTIFICATE-----");
         }
         log.debug("Certificate saved to: {}", fileName);
+    }
+
+    /**
+     * Records the chain a server presents and then refuses it, which ends the handshake.
+     */
+    private static class ChainRecorder implements X509TrustManager {
+
+        private X509Certificate[] chain;
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            throw new CertificateException("Client certificates are not supported");
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            this.chain = chain;
+            throw new CertificateException("Certificate chain recorded, not trusted");
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            return new X509Certificate[0];
+        }
+
     }
 
 }
