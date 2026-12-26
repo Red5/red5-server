@@ -11,6 +11,7 @@ import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -128,6 +129,20 @@ public class RTMPSClientTrustTest {
         assertTrue("enrolled certificate must be trusted", handshake.get(10, TimeUnit.SECONDS));
         assertEquals(1, Files.list(tofuDir).filter(p -> p.toString().endsWith(".pem")).count());
         assertTrue(port > 0);
+    }
+
+    @Test
+    public void testGrabberRecordsChainWithoutCompletingHandshake() throws Exception {
+        Path pem = dir.resolve("grabbed.pem");
+        X509Certificate[] chain = CertificateGrabber.retrieveCertificate("localhost", serverSocket.getLocalPort(), pem.toString());
+        assertFalse("no session may be established with an unverified server", handshake.get(10, TimeUnit.SECONDS));
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (InputStream in = new FileInputStream(serverKeystore.toFile())) {
+            ks.load(in, PASSWORD.toCharArray());
+        }
+        assertEquals(1, chain.length);
+        assertEquals(ks.getCertificate("server"), chain[0]);
+        assertTrue(Files.size(pem) > 0);
     }
 
     private static void keytool(String... args) throws Exception {
