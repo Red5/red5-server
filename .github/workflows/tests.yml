@@ -29,6 +29,13 @@ jobs:
           java-version: '25'
           cache: maven
 
+      # FLVMetaDataInteropTest is skipped when ffprobe is missing
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+          ffprobe -version | head -n 1
+
       # The root pom sets skipTests=true, so it has to be turned off here.
       # --fail-at-end reports failures from every module that can still be built.
       - name: Build and test
