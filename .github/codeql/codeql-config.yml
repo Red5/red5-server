@@ -2,6 +2,8 @@ name: Red5 CodeQL config
 
 queries:
   - uses: security-extended
+  # Red5's own rules for RTMP and AMF input
+  - uses: ./.github/codeql/queries
 
 # Vendored or generated files. This only affects languages analyzed without a
 # build (JavaScript); Java coverage is decided by what Maven compiles.
