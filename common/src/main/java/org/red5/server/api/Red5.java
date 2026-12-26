@@ -62,7 +62,7 @@ public final class Red5 {
     /**
      * Server version for fmsVer requests
      */
-    public static final String FMS_VERSION = "RED5/2,0,51,0";
+    public static final String FMS_VERSION = "RED5/2,0,54,0";
 
     /**
      * Server capabilities
