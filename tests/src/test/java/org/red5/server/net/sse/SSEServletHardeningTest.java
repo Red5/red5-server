@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.Test;
+import org.red5.server.api.scope.IScope;
 
 import jakarta.servlet.ServletConfig;
 import jakarta.servlet.ServletContext;
@@ -49,6 +50,19 @@ public class SSEServletHardeningTest {
         Map<String, String> headers = new HashMap<>();
         servlet(Map.of("allowedOrigins", "*")).doOptions(request("OPTIONS", "https://any.example"), response(headers, new int[1]));
         assertEquals("*", headers.get("Access-Control-Allow-Origin"));
+        assertNull(headers.get("Access-Control-Allow-Credentials"));
+    }
+
+    @Test
+    public void testConnectionKeepsTheServletsCorsDecision() {
+        // an allowlisted origin stays reflected
+        Map<String, String> headers = new HashMap<>(Map.of("Access-Control-Allow-Origin", "https://app.example.com"));
+        new SSEConnection("id", null, response(headers, new int[1]), scope());
+        assertEquals("https://app.example.com", headers.get("Access-Control-Allow-Origin"));
+        // an origin that was not granted access is not let in by the connection
+        headers = new HashMap<>();
+        new SSEConnection("id", null, response(headers, new int[1]), scope());
+        assertNull(headers.get("Access-Control-Allow-Origin"));
         assertNull(headers.get("Access-Control-Allow-Credentials"));
     }
 
@@ -94,6 +108,10 @@ public class SSEServletHardeningTest {
         SSEServlet servlet = new SSEServlet();
         servlet.init(config);
         return servlet;
+    }
+
+    private static IScope scope() {
+        return proxy(IScope.class, (name, args) -> "getName".equals(name) ? "live" : null);
     }
 
     private static HttpServletRequest request(String method, String origin) {

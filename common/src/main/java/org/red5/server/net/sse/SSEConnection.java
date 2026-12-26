@@ -64,9 +64,7 @@ public class SSEConnection {
         response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control", "no-cache");
         response.setHeader("Connection", "keep-alive");
-        response.setHeader("Access-Control-Allow-Origin", "*");
-        response.setHeader("Access-Control-Allow-Credentials", "true");
-        response.setHeader("Access-Control-Allow-Headers", "Cache-Control");
+        // CORS headers are left to the servlet, which applies its allowed origins before creating the connection
         log.debug("Created SSE connection: {} for scope: {}", connectionId, scope.getName());
     }
 
