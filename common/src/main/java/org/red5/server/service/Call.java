@@ -286,7 +286,8 @@ public class Call implements IServiceCall, IExternalizable {
                 sb.append(' ');
                 sb.append(i);
                 sb.append(": ");
-                sb.append(arguments[i]);
+                // the type only, arguments can be stream keys or credentials
+                sb.append(arguments[i] != null ? arguments[i].getClass().getName() : null);
             }
         } else {
             sb.append(" No params");
@@ -306,7 +307,7 @@ public class Call implements IServiceCall, IExternalizable {
         arguments = (Object[]) in.readObject();
         if (log.isDebugEnabled() && arguments != null) {
             for (int i = 0; i < arguments.length; i++) {
-                log.debug("ReadExt - Arg: {} type: {} => {}", i, (arguments[i] != null ? arguments[i].getClass().getName() : null), arguments[i]);
+                log.debug("ReadExt - Arg: {} type: {}", i, (arguments[i] != null ? arguments[i].getClass().getName() : null));
             }
         }
         exception = (Exception) in.readObject();
@@ -323,7 +324,7 @@ public class Call implements IServiceCall, IExternalizable {
         out.writeUTF(serviceMethodName != null ? serviceMethodName : "");
         if (log.isDebugEnabled() && arguments != null) {
             for (int i = 0; i < arguments.length; i++) {
-                log.debug("WriteExt - Arg: {} type: {} => {}", i, (arguments[i] != null ? arguments[i].getClass().getName() : null), arguments[i]);
+                log.debug("WriteExt - Arg: {} type: {}", i, (arguments[i] != null ? arguments[i].getClass().getName() : null));
             }
         }
         out.writeObject(arguments);

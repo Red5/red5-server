@@ -179,7 +179,7 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
                     }
                 }
             } catch (Exception ex) {
-                log.warn("Failed to decodeBuffer: pos {}, limit {}, chunk size {}, buffer {}", position, buffer.limit(), conn.getState().getReadChunkSize(), Hex.encodeHexString(Arrays.copyOfRange(buffer.array(), position, buffer.limit())));
+                log.warn("Failed to decodeBuffer: pos {}, limit {}, chunk size {}", position, buffer.limit(), conn.getState().getReadChunkSize());
                 // catch any non-handshake exception in the decoding; close the connection
                 log.warn("Closing connection because decoding failed: {}", conn, ex);
                 // clear the buffer to eliminate memory leaks when we can't parse protocol
@@ -352,7 +352,7 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
         int inLimit = in.limit();
         in.limit(in.position() + length);
         if (isTrace) {
-            log.trace("Read chunkSize: {}, length: {}, chunk: {}", readChunkSize, length, Hex.encodeHexString(Arrays.copyOfRange(in.array(), in.position(), in.position() + length)));
+            log.trace("Read chunkSize: {}, length: {}", readChunkSize, length);
         }
         // put the chunk into the packet
         buf.put(in);
@@ -1237,7 +1237,6 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
                 } else if (object == DataTypes.CORE_STRING) {
                     // decode the string and drop-in as first map entry since we dont know how its encoded
                     String str = input.readString();
-                    log.debug("String params: {}", str);
                     params = new HashMap<>();
                     params.put("0", str);
                     //} else if (object == DataTypes.CORE_OBJECT) {
@@ -1252,7 +1251,7 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
                     }
                 }
                 if (isDebug) {
-                    log.debug("Dataframe: {} params: {}", onCueOrOnMeta, params.toString());
+                    log.debug("Dataframe: {} params: {}", onCueOrOnMeta, params.keySet());
                 }
                 IoBuffer buf = IoBuffer.allocate(64);
                 buf.setAutoExpand(true);
@@ -1280,24 +1279,21 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
                 if (object == DataTypes.CORE_MAP) {
                     params = (Map<Object, Object>) input.readMap();
                     if (isDebug) {
-                        log.debug("Map params: {}", params.toString());
+                        log.debug("Map params: {}", params.keySet());
                     }
                 } else if (object == DataTypes.CORE_ARRAY) {
                     params = (Map<Object, Object>) input.readArray(Object[].class);
                     if (isDebug) {
-                        log.debug("Array params: {}", params);
+                        log.debug("Array params: {}", params.keySet());
                     }
                 } else if (object == DataTypes.CORE_STRING) {
                     String str = input.readString();
-                    if (isDebug) {
-                        log.debug("String params: {}", str);
-                    }
                     params = new HashMap<>();
                     params.put("0", str);
                 } else if (object == DataTypes.CORE_OBJECT) {
                     params = (Map<Object, Object>) input.readObject();
                     if (isDebug) {
-                        log.debug("Object params: {}", params);
+                        log.debug("Object params: {}", params.keySet());
                     }
                 } else if (isDebug) {
                     log.debug("Stream send did not provide a parameter map");
@@ -1358,7 +1354,7 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
             if (isTrace) {
                 log.trace("Parameter count: {}", paramList.size());
                 for (int i = 0; i < params.length; i++) {
-                    log.trace(" > {}: {}", i, params[i]);
+                    log.trace(" > {}: {}", i, params[i] != null ? params[i].getClass().getName() : null);
                 }
             }
         }
@@ -1428,10 +1424,8 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
             @SuppressWarnings("unchecked")
             final Map<String, Object> connParams = (Map<String, Object>) obj;
             if (isDebug) {
-                log.debug("Num connection params: {}", connParams.size());
-                for (Map.Entry<String, Object> entry : connParams.entrySet()) {
-                    log.debug(" > {}: {}", entry.getKey(), entry.getValue());
-                }
+                // names only, the app and tcUrl can carry credentials
+                log.debug("Connection params: {}", connParams.keySet());
             }
             notify.setConnectionParams(connParams);
         } else if (obj != null) {
@@ -1444,7 +1438,7 @@ public class RTMPProtocolDecoder implements Constants, IEventDecoder {
         if (isDebug) {
             log.debug("Num params: {}", paramList.size());
             for (int i = 0; i < params.length; i++) {
-                log.debug(" > {}: {}", i, params[i]);
+                log.debug(" > {}: {}", i, params[i] != null ? params[i].getClass().getName() : null);
             }
         }
         return params;

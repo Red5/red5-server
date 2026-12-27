@@ -128,7 +128,7 @@ public class RemotingClient implements IRemotingClient {
      * @return Byte buffer with data to perform remoting call
      */
     private IoBuffer encodeInvoke(String method, Object[] params) {
-        log.debug("RemotingClient encodeInvoke - method: {} params: {}", method, params);
+        log.debug("RemotingClient encodeInvoke - method: {} params: {}", method, params != null ? params.length : 0);
         IoBuffer result = IoBuffer.allocate(1024);
         result.setAutoExpand(true);
         // XXX: which is the correct version?

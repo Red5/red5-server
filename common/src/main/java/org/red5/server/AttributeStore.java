@@ -160,7 +160,7 @@ public class AttributeStore implements ICastingAttributeStore {
      * Set an attribute on this object.
      */
     public boolean setAttribute(final String name, final Object value) {
-        log.trace("setAttribute({}, {})", name, value);
+        log.trace("setAttribute({})", name);
         boolean result = false;
         if (name != null && value != null) {
             // get previous value
@@ -204,7 +204,7 @@ public class AttributeStore implements ICastingAttributeStore {
                     // whether or not the new incoming value is "equal" to the previous value; not equal equates to "modified"
                     result = !value.equals(previous);
                     if (log.isTraceEnabled()) {
-                        log.trace("Equality check - modified: {} previous: {} new: {}", result, previous, value);
+                        log.trace("Equality check - modified: {}", result);
                         log.trace("Class: {} {}", previous.getClass(), value.getClass());
                     }
                     // if the new value is not equal to the current / previous value and its a base-type or array, replace it
@@ -220,7 +220,7 @@ public class AttributeStore implements ICastingAttributeStore {
                 result = true;
             }
             if (log.isTraceEnabled()) {
-                log.trace("{}", attributes);
+                log.trace("Attributes: {}", attributes.keySet());
             }
         }
         return result;
@@ -235,7 +235,7 @@ public class AttributeStore implements ICastingAttributeStore {
      * {@inheritDoc}
      */
     public Object setAttributeIfAbsent(final String name, final Object value) {
-        log.trace("setAttributeIfAbsent({}, {})", name, value);
+        log.trace("setAttributeIfAbsent({})", name);
         if (name == null || value == null) {
             return null;
         }

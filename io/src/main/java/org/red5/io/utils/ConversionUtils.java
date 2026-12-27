@@ -112,11 +112,11 @@ public class ConversionUtils {
         final Class<?> sourceClass = source.getClass();
         log.trace("Source: {} target: {}", sourceClass, target);
         if (target.isInstance(source) || target.isAssignableFrom(sourceClass)) {
-            log.trace("Source: {} is already an instance of: {}", source, target);
+            log.trace("Source: {} is already an instance of: {}", sourceClass, target);
             return source;
         }
         if (target.isArray()) {
-            log.trace("Source: {} to target array: {}", source, target);
+            log.trace("Source: {} to target array: {}", sourceClass, target);
             return convertToArray(source, target);
         }
         if (target.equals(String.class)) {
@@ -135,10 +135,10 @@ public class ConversionUtils {
             return convertMapToList((LinkedHashMap<?, ?>) source);
         } else if (sourceClass.isArray()) {
             if (List.class.isAssignableFrom(target)) {
-                log.trace("Source: {} to target list: {}", source, target);
+                log.trace("Source: {} to target list: {}", sourceClass, target);
                 return Arrays.stream((Object[]) source).collect(Collectors.toCollection(ArrayList::new));
             } else if (Set.class.isAssignableFrom(target)) {
-                log.trace("Source: {} to target set: {}", source, target);
+                log.trace("Source: {} to target set: {}", sourceClass, target);
                 // special handling for sets when the source is a list
                 if (source instanceof List) {
                     return ((List<?>) source).stream().collect(Collectors.toCollection(HashSet::new));
@@ -148,10 +148,10 @@ public class ConversionUtils {
         }
         if (source instanceof Collection<?>) {
             if (Set.class.isAssignableFrom(target)) {
-                log.trace("Source: {} to target set: {}", source, target);
+                log.trace("Source: {} to target set: {}", sourceClass, target);
                 return ((Collection<?>) source).stream().collect(Collectors.toCollection(LinkedHashSet::new));
             } else if (List.class.isAssignableFrom(target)) {
-                log.trace("Source: {} to target list: {}", source, target);
+                log.trace("Source: {} to target list: {}", sourceClass, target);
                 return ((Collection<?>) source).stream().collect(Collectors.toCollection(ArrayList::new));
             }
         }
@@ -266,7 +266,7 @@ public class ConversionUtils {
      * @return Converted object
      */
     public static Object convertStringToWrapper(String str, Class<?> wrapper) {
-        log.trace("String: {} to wrapper: {}", str, wrapper);
+        log.trace("String to wrapper: {}", wrapper);
         if (wrapper.equals(String.class)) {
             return str;
         } else if (wrapper.equals(Boolean.class)) {

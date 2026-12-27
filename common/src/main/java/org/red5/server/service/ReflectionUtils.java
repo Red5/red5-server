@@ -95,7 +95,7 @@ public class ReflectionUtils {
      */
     public static Object[] findMethod(Object service, String methodName, List<?> listArgs) {
         if (isDebug) {
-            log.debug("Find method: {} in service: {} args: {}", methodName, service, listArgs);
+            log.debug("Find method: {} in service: {} args: {}", methodName, service, listArgs != null ? listArgs.size() : 0);
         }
         // return value(s)
         Object[] methodResult = NULL_RETURN;
@@ -191,7 +191,7 @@ public class ReflectionUtils {
             argsWithConnection[0] = conn;
             for (int i = 0; i < args.length; i++) {
                 if (isDebug) {
-                    log.debug("Arg: {} type: {} => {}", i, (args[i] != null ? args[i].getClass().getName() : null), args[i]);
+                    log.debug("Arg: {} type: {}", i, (args[i] != null ? args[i].getClass().getName() : null));
                 }
                 argsWithConnection[i + 1] = args[i];
             }
@@ -272,7 +272,7 @@ public class ReflectionUtils {
                 log.trace("Method name: {} result: {}", methodName, methodResult[0]);
             }
             if (methodResult[0] == null) {
-                log.warn("Method {} not found in {} with parameters {}", methodName, service, Arrays.asList(callParams));
+                log.warn("Method {} not found in {} with parameters {}", methodName, service, Arrays.asList(ConversionUtils.convertParams(callParams)));
                 call.setStatus(Call.STATUS_METHOD_NOT_FOUND);
                 call.setException(new MethodNotFoundException(methodName, args));
             }
