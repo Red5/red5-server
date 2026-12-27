@@ -515,11 +515,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                                                 log.debug("Record count: {}", compositionTimes.size());
                                                 if (log.isTraceEnabled()) {
                                                     for (CompositionOffsetsBox.Entry rec : compositionTimes) {
-                                                        double offset = rec.getOffset();
-                                                        if (scale.get() > 0) {
-                                                            rec.offset += (offset / (double) scale.get()) * 1000.0;
-                                                        }
-                                                        log.trace("Samples = {} offset = {}", rec.getCount(), rec.getOffset());
+                                                        log.trace("Samples = {} offset = {} timescale = {}", rec.getCount(), rec.getOffset(), scale);
                                                     }
                                                 }
                                                 break;
