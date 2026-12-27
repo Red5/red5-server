@@ -42,6 +42,7 @@ public class CommandLoggingTest {
     public static class Service {
 
         public void publish(String name, String mode) {
+            // only looked up, never called
         }
     }
 
