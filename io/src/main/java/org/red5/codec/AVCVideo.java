@@ -143,11 +143,8 @@ public class AVCVideo extends AbstractVideo {
                         }
                         break;
                     case CodedFrames: // pass coded data
-                        if (data.remaining() < 3) {
-                            return false;
-                        }
-                        int compTimeOffset = (data.get() << 16 | data.get() << 8 | data.get());
-                        data.reset();
+                        // the composition time follows the flags and fourcc
+                        int compTimeOffset = readCompositionTime(data, data.position() + 5);
                         switch (frameType) {
                             case KEYFRAME: // keyframe
                                 if (isDebug) {

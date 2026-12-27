@@ -91,6 +91,11 @@ public class AbstractVideo implements IVideoStreamCodec {
     /** Length in bytes of the track data currently being handled. */
     protected int trackSize = 0;
 
+    /**
+     * Position in the enhanced packet at which its body starts, after the fourcc and any modifiers.
+     */
+    protected int bodyPosition;
+
     // video codec specific attributes
     /** Codec-specific attributes, keyed by name. */
     protected transient ConcurrentMap<String, String> attributes = new ConcurrentHashMap<>();
@@ -122,6 +127,23 @@ public class AbstractVideo implements IVideoStreamCodec {
     /** {@inheritDoc} */
     @Override
     public void reset() {
+    }
+
+    /**
+     * Reads the composition time (SI24) at the start of a CodedFrames body, without moving the buffer's position.
+     *
+     * @param data
+     *            packet data
+     * @param position
+     *            position of the composition time
+     * @return composition time in milliseconds, or 0 if the data is too short
+     */
+    protected static int readCompositionTime(IoBuffer data, int position) {
+        if (data.limit() - position < 3) {
+            return 0;
+        }
+        // the first byte carries the sign
+        return data.get(position) << 16 | (data.get(position + 1) & 0xff) << 8 | data.get(position + 2) & 0xff;
     }
 
     /**
@@ -331,6 +353,8 @@ public class AbstractVideo implements IVideoStreamCodec {
                     // break out of the loop
                     break;
                 }
+                // handlers get the whole packet, so keep where its body starts
+                bodyPosition = data.position();
                 data.rewind();
                 if (command != null && trackCodec == null) {
                     result = true;

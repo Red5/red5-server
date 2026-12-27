@@ -168,15 +168,20 @@ public class HEVCVideo extends AbstractVideo implements IEnhancedRTMPVideoCodec 
                 }
                 break;
             case CodedFrames: // pass coded data with SI24 composition time offset
-                if (data.remaining() < 3) {
-                    return;
-                }
-                int compTimeOffset = (data.get() << 16 | data.get() << 8 | data.get());
+                int compTimeOffset = readCompositionTime(data, bodyPosition);
                 switch (frameType) {
                     case KEYFRAME: // keyframe
                         if (isDebug) {
                             log.debug("Keyframe - keyframeTimestamp: {} compTimeOffset: {}", keyframeTimestamp, compTimeOffset);
                         }
+                        // get the time stamp and compare with the current value
+                        if (timestamp != keyframeTimestamp) {
+                            // new keyframe
+                            keyframeTimestamp = timestamp;
+                            // if its a new keyframe, clear keyframe and interframe collections
+                            softReset();
+                        }
+                        // store the whole packet, it is sent to new subscribers as it is
                         keyframes.add(new FrameData(data, compTimeOffset));
                         break;
                     case INTERFRAME:
