@@ -6,6 +6,7 @@
  */
 package org.red5.io.mp4.impl;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -25,6 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.mina.core.buffer.IoBuffer;
+import org.jcodec.codecs.h264.H264Utils;
+import org.jcodec.codecs.h264.io.model.SeqParameterSet;
 import org.jcodec.codecs.h264.mp4.AvcCBox;
 import org.jcodec.codecs.mpeg4.mp4.EsdsBox;
 import org.jcodec.common.io.NIOUtils;
@@ -595,17 +598,20 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                     ShortEsdsBox esds = Box.asBox(ShortEsdsBox.class, box);
                     log.debug("Process {} obj: {} avg bitrate: {} max bitrate: {}", esds.getFourcc(), esds.getObjectType(), esds.getAvgBitrate(), esds.getMaxBitrate());
                     // http://stackoverflow.com/questions/3987850/mp4-atom-how-to-discriminate-the-audio-codec-is-it-aac-or-mp3
-                    if (esds.hasStreamInfo()) {
-                        audioDecoderBytes = esds.getStreamInfo().array();
+                    byte audioCoderType;
+                    if (esds.hasStreamInfo() && esds.getStreamInfo().hasRemaining()) {
+                        audioDecoderBytes = toBytes(esds.getStreamInfo());
+                        // the audio object type is in the top 5 bits
+                        audioCoderType = (byte) ((audioDecoderBytes[0] & 0xff) >>> 3);
                     } else {
                         audioDecoderBytes = EMPTY_AAC;
+                        audioCoderType = audioDecoderBytes[0];
                     }
                     log.debug("Audio config bytes: {}", HexDump.byteArrayToHexString(audioDecoderBytes));
                     // the first 5 (0-4) bits tell us about the coder used for aacaot/aottype http://wiki.multimedia.cx/index.php?title=MPEG-4_Audio 0 - NULL 1 - AAC Main (a deprecated AAC profile
                     // from MPEG-2) 2 - AAC LC or backwards compatible HE-AAC 3 - AAC Scalable Sample Rate 4 - AAC LTP (a replacement for AAC Main, rarely used) 5 - HE-AAC explicitly signaled
                     // (Non-backward compatible) 23 - Low Delay AAC 29 - HE-AACv2 explicitly signaled 32 - MP3on4 Layer 1 33 - MP3on4 Layer 2 34 - MP3on4 Layer 3
                     //
-                    byte audioCoderType = audioDecoderBytes[0];
                     //match first byte
                     switch (audioCoderType) {
                         case 0x02:
@@ -666,6 +672,59 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         });
     }
 
+    /** Copies the remaining bytes; the array backing a parsed buffer holds the whole box. */
+    private static byte[] toBytes(ByteBuffer buffer) {
+        byte[] bytes = new byte[buffer.remaining()];
+        buffer.duplicate().get(bytes);
+        return bytes;
+    }
+
+    /**
+     * Builds the AVCDecoderConfigurationRecord (ISO/IEC 14496-15) that FLV carries as the AVC sequence header. The parsed box does not keep
+     * its bytes, and writing it out drops the nal length size and the high profile fields.
+     */
+    private static byte[] avcDecoderConfiguration(AvcCBox avcC) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(1);
+        out.write(avcC.getProfile());
+        out.write(avcC.getProfileCompat());
+        out.write(avcC.getLevel());
+        out.write(0xfc | (avcC.getNalLengthSize() - 1));
+        out.write(0xe0 | avcC.getSpsList().size());
+        // the lists hold the parameter sets without their nal header
+        avcC.getSpsList().forEach(sps -> writeParameterSet(out, 0x67, sps));
+        out.write(avcC.getPpsList().size());
+        avcC.getPpsList().forEach(pps -> writeParameterSet(out, 0x68, pps));
+        switch (avcC.getProfile()) {
+            case 100:
+            case 110:
+            case 122:
+            case 144:
+                if (!avcC.getSpsList().isEmpty()) {
+                    ByteBuffer spsData = ByteBuffer.wrap(toBytes(avcC.getSpsList().get(0)));
+                    H264Utils.unescapeNAL(spsData);
+                    SeqParameterSet sps = SeqParameterSet.read(spsData);
+                    out.write(0xfc | SeqParameterSet.fromColor(sps.chromaFormatIdc));
+                    out.write(0xf8 | sps.bitDepthLumaMinus8);
+                    out.write(0xf8 | sps.bitDepthChromaMinus8);
+                    // no sequence parameter set extensions
+                    out.write(0);
+                }
+                break;
+            default:
+                break;
+        }
+        return out.toByteArray();
+    }
+
+    private static void writeParameterSet(ByteArrayOutputStream out, int nalHeader, ByteBuffer parameterSet) {
+        int size = parameterSet.remaining() + 1;
+        out.write(size >>> 8);
+        out.write(size);
+        out.write(nalHeader);
+        out.writeBytes(toBytes(parameterSet));
+    }
+
     /**
      * Process the video information contained in the atoms.
      *
@@ -685,17 +744,19 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                 case "esds": // videoCodecId = "mp4v"
                     EsdsBox esds = Box.asBox(EsdsBox.class, box);
                     log.debug("Process {} obj: {} avg bitrate: {} max bitrate: {}", esds.getFourcc(), esds.getObjectType(), esds.getAvgBitrate(), esds.getMaxBitrate());
-                    videoDecoderBytes = esds.getStreamInfo().array();
+                    videoDecoderBytes = toBytes(esds.getStreamInfo());
                     log.debug("Video config bytes: {}", HexDump.byteArrayToHexString(videoDecoderBytes));
                     break;
                 case "avcC": // videoCodecId = "avc1"
                     //AVC1Box avc1 = Box.asBox(AVC1Box.class, vse);
-                    AvcCBox avcC = Box.asBox(AvcCBox.class, box);
+                    // cast instead of Box.asBox, which copies the box and loses the nal length size
+                    AvcCBox avcC = (AvcCBox) box;
                     avcLevel = avcC.getLevel();
                     avcProfile = avcC.getProfile();
                     log.debug("Process {} level: {} nal len: {} profile: {} compat: {}", avcC.getFourcc(), avcLevel, avcC.getNalLengthSize(), avcProfile, avcC.getProfileCompat());
                     avcC.getSpsList().forEach(sps -> log.debug("SPS: {}", sps));
                     avcC.getPpsList().forEach(pps -> log.debug("PPS: {}", pps));
+                    videoDecoderBytes = avcDecoderConfiguration(avcC);
                     break;
                 case "hvcC": // videoCodecId = "hvc1"
                     // hvc1 size 682 offset 581
@@ -941,10 +1002,10 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
      * Tag sequence MetaData, Video config, Audio config, remaining audio and video
      *
      * Packet prefixes: 17 00 00 00 00 = Video extra data (first video packet) 17 01 00 00 00 = Video keyframe 27 01 00 00 00 = Video
-     * interframe af 00 ... 06 = Audio extra data (first audio packet) af 01 = Audio frame
+     * interframe af 00 ... = Audio extra data (first audio packet) af 01 = Audio frame
      *
      * Audio extra data(s): af 00 = Prefix 11 90 4f 14 = AAC Main = aottype 0 // 11 90 12 10 = AAC LC = aottype 1 13 90 56 e5 a5 48 00 =
-     * HE-AAC SBR = aottype 2 06 = Suffix
+     * HE-AAC SBR = aottype 2
      *
      * Still not absolutely certain about this order or the bytes - need to verify later
      */
@@ -982,11 +1043,10 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                 if (log.isDebugEnabled()) {
                     log.debug("Audio decoder bytes: {}", HexDump.byteArrayToHexString(audioDecoderBytes));
                 }
-                body = IoBuffer.allocate(audioDecoderBytes.length + 3);
+                body = IoBuffer.allocate(audioDecoderBytes.length + 2);
                 body.setAutoExpand(true);
                 body.put(PREFIX_AUDIO_CONFIG_FRAME); //prefix
                 body.put(audioDecoderBytes);
-                body.put((byte) 0x06); //suffix
                 tag = new Tag(IoConstants.TYPE_AUDIO, timestamp, body.position(), null, 0);
                 body.flip();
                 tag.setBody(body);
