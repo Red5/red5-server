@@ -332,9 +332,6 @@ public class Input extends org.red5.io.amf.Input {
             // integer type: U29 holding a signed 29-bit value
             v = readI29();
         }
-        if (log.isTraceEnabled()) {
-            log.trace("readNumber - value: {}", v);
-        }
         return v;
     }
 
@@ -371,7 +368,6 @@ public class Input extends org.red5.io.amf.Input {
             return "";
         }
         String string = decodeUTF8(len);
-        log.debug("String: {}", string);
         refStorage.stringReferences.add(string);
         return string;
     }
@@ -398,7 +394,6 @@ public class Input extends org.red5.io.amf.Input {
         final ByteBuffer strBuf = buf.buf();
         strBuf.limit(strBuf.position() + length);
         final String string = AMF.CHARSET.decode(strBuf).toString();
-        log.debug("String: {}", string);
         buf.limit(limit);
         // check for null termination
         byte b = buf.get();
@@ -727,7 +722,7 @@ public class Input extends org.red5.io.amf.Input {
                         BeanUtils.setProperty(result, key, value);
                     } catch (Exception ex) {
                         // one member that cannot be set must not fail the rest of the message
-                        log.warn("Error mapping key: {} value: {}", key, value, ex);
+                        log.warn("Error mapping key: {} type: {}", key, value.getClass().getName(), ex);
                     }
                 }
             } else {
@@ -872,7 +867,7 @@ public class Input extends org.red5.io.amf.Input {
         for (int j = 0; j < len; ++j) {
             array.add(Deserializer.deserialize(this, Object.class));
         }
-        log.debug("Vector: {}", array);
+        log.debug("Vector - size: {}", array.size());
         return array;
     }
 

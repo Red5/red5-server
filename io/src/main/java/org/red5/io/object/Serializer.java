@@ -87,28 +87,32 @@ public class Serializer {
 
     @SuppressWarnings("unchecked")
     private static void serializeValue(Output out, Field field, Method getter, Object parent, Object obj) {
-        log.trace("serialize: {}", obj);
         if (obj == null) {
+            log.trace("serialize null");
             out.writeNull();
-        } else if (IExternalizable.class.isAssignableFrom(obj.getClass())) {
+            return;
+        }
+        // log types only, the values can be sensitive
+        log.trace("serialize: {}", obj.getClass().getName());
+        if (IExternalizable.class.isAssignableFrom(obj.getClass())) {
             // make sure all IExternalizable objects are serialized as objects
-            log.trace("write externalizable: {}", obj);
+            log.trace("write externalizable");
             out.writeObject(obj);
         } else if (obj instanceof ByteArray) {
             // write ByteArray objects directly
             out.writeByteArray((ByteArray) obj);
         } else if (out.isCustom(obj)) {
-            log.trace("write custom: {}", obj);
+            log.trace("write custom");
             // Write custom data
             out.writeCustom(obj);
         } else {
             if (writeBasic(out, obj)) {
                 log.trace("Wrote as basic");
             } else if (obj.getClass().isArray() && obj.getClass().getComponentType().isPrimitive()) {
-                log.trace("write array: {}", obj);
+                log.trace("write array");
                 out.writeArray(obj);
             } else if (obj instanceof Object[]) {
-                log.trace("write object array: {}", obj);
+                log.trace("write object array");
                 out.writeArray((Object[]) obj);
             } else if (obj instanceof Vector) {
                 log.trace("write vector");
@@ -156,7 +160,7 @@ public class Serializer {
             } else if (writeObjectType(out, obj)) {
                 log.trace("Wrote as object type");
             } else {
-                log.trace("Unable to serialize: {}", obj);
+                log.trace("Unable to serialize: {}", obj.getClass().getName());
             }
         }
     }
@@ -331,7 +335,7 @@ public class Serializer {
      */
     @SuppressWarnings("all")
     protected static boolean writeObjectType(Output out, Object obj) {
-        log.trace("writeObjectType: {} {}", obj.getClass().getName(), obj);
+        log.trace("writeObjectType: {}", obj.getClass().getName());
         if (obj instanceof ObjectMap || obj instanceof BeanMap) {
             out.writeObject((Map) obj);
         } else if (obj instanceof Map) {

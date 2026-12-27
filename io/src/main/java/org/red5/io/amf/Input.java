@@ -24,7 +24,6 @@ import java.util.Vector;
 import org.apache.commons.beanutils.BeanUtils;
 import org.apache.commons.beanutils.BeanUtilsBean;
 import org.apache.commons.beanutils.PropertyUtilsBean;
-import org.apache.commons.codec.binary.Hex;
 import org.apache.mina.core.buffer.IoBuffer;
 import org.red5.io.amf3.ByteArray;
 import org.red5.io.object.BaseInput;
@@ -80,9 +79,6 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
     public Input(IoBuffer buf) {
         super();
         this.buf = buf;
-        //if (log.isTraceEnabled()) {
-        //    log.trace("Input: {}", Hex.encodeHexString(Arrays.copyOfRange(buf.array(), buf.position(), buf.limit())));
-        //}
     }
 
     /**
@@ -177,12 +173,9 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
         // look to see if big enough for double
         if (remaining >= 8) {
             double d = buf.getDouble();
-            log.debug("Number: {}", d);
             return d;
         }
-        if (log.isDebugEnabled()) {
-            log.debug("Remaining not big enough for number - offset: {} limit: {} {}", buf.position(), buf.limit(), Hex.encodeHexString(buf.array()));
-        }
+        log.debug("Remaining not big enough for number - offset: {} limit: {}", buf.position(), buf.limit());
         return 0;
     }
 
@@ -258,7 +251,6 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
         String string = null;
         if (str != null) {
             string = AMF.CHARSET.decode(ByteBuffer.wrap(str)).toString();
-            log.debug("String: {}", string);
         } else {
             log.warn("ByteBuffer was null attempting to read String");
         }
@@ -345,7 +337,6 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
             String name = readPropertyName();
             log.debug("property: {}", name);
             Object property = Deserializer.deserialize(this, Object.class);
-            log.debug("val: {}", property);
             result.put(name, property);
             if (hasMoreProperties()) {
                 skipPropertySeparator();
@@ -461,7 +452,7 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
      */
     @SuppressWarnings({ "unchecked", "rawtypes" })
     protected Object readBean(Object bean) {
-        log.debug("readBean: {}", bean);
+        log.debug("readBean: {}", bean.getClass().getName());
         storeReference(bean);
         Class theClass = bean.getClass();
         while (hasMoreProperties()) {
@@ -469,8 +460,6 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
             Type type = getPropertyType(bean, name);
             log.debug("property: {} type: {}", name, type);
             Object property = Deserializer.deserialize(this, type);
-            log.debug("val: {}", property);
-            // log.debug("val: "+property.getClass().getName());
             if (property != null) {
                 try {
                     if (type instanceof Class) {
@@ -485,7 +474,7 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
                     try {
                         BeanUtils.setProperty(bean, name, property);
                     } catch (Exception ex) {
-                        log.error("Error mapping property: {} ({})", name, property);
+                        log.error("Error mapping property: {} ({})", name, property.getClass().getName());
                     }
                 }
             } else {

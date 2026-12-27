@@ -105,7 +105,8 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
     /** {@inheritDoc} */
     @Override
     public String getNegotiatedSubprotocol(List<String> supported, List<String> requested) {
-        log.debug("getNegotiatedSubprotocol - supported: {} requested: {}", supported, requested);
+        // clients may send a token as a subprotocol, so do not log what was requested
+        log.debug("getNegotiatedSubprotocol - supported: {} requested: {}", supported, requested.size());
         if (supported.contains("*")) {
             // return the first one in the list
             return requested.isEmpty() ? "" : requested.get(0);
@@ -298,7 +299,6 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
         //log.debug("modifyHandshake - config: {} req: {} resp: {}", sec, request, response);
         // get the path for this request
         String path = request.getRequestURI().toString();
-        log.debug("Request URI: {}", path);
         // trim websocket protocol etc from the path
         // look for ws:// or wss:// prefixed paths
         if (path.startsWith("wss")) {
@@ -310,7 +310,6 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
             // now skip to first slash
             path = path.substring(path.indexOf('/'));
         }
-        log.debug("Stripped path: {}", path);
         // trim off any non-path endings (like ?id=xxx or fragments)
         int idx = path.indexOf('?');
         if (idx == -1) {
@@ -408,9 +407,9 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
                 log.warn("WebSocket scope is null for path: {} - handshake may fail", path);
             }
         } else if (appScope == null) {
-            log.warn("No application scope is bound to the websocket endpoint for path: {} requested uri: {}", path, request.getRequestURI().toString());
+            log.warn("No application scope is bound to the websocket endpoint for path: {}", path);
         } else {
-            log.warn("No websocket manager found for application scope: {} path: {} requested uri: {}", appScope, path, request.getRequestURI().toString());
+            log.warn("No websocket manager found for application scope: {} path: {}", appScope, path);
         }
         super.modifyHandshake(sec, request, response);
     }

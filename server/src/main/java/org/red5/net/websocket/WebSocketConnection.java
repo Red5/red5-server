@@ -145,9 +145,6 @@ public class WebSocketConnection extends AttributeStore implements Comparable<We
         }
         // get querystring
         String queryString = session.getQueryString();
-        if (isDebug) {
-            log.debug("queryString: {}", queryString);
-        }
         if (StringUtils.isNotBlank(queryString)) {
             // bust it up by ampersand
             String[] qsParams = queryString.split("&");
@@ -164,7 +161,7 @@ public class WebSocketConnection extends AttributeStore implements Comparable<We
         // get request parameters
         Map<String, String> pathParameters = session.getPathParameters();
         if (isDebug) {
-            log.debug("pathParameters: {}", pathParameters);
+            log.debug("querystring parameters: {} path parameters: {}", querystringParameters.keySet(), pathParameters != null ? pathParameters.keySet() : null);
         }
         // get user props
         Map<String, Object> userProps = session.getUserProperties();
@@ -562,7 +559,7 @@ public class WebSocketConnection extends AttributeStore implements Comparable<We
             Optional<List<String>> protocolHeader = Optional.ofNullable(headers.get(WSConstants.WS_HEADER_PROTOCOL));
             if (protocolHeader.isPresent()) {
                 if (isDebug) {
-                    log.debug("Protocol header(s) exist: {}", protocolHeader.get());
+                    log.debug("Protocol header(s) exist: {}", protocolHeader.get().size());
                 }
                 protocol = protocolHeader.get().get(0);
             }

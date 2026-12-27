@@ -26,7 +26,6 @@ import org.red5.io.amf.AMF;
 import org.red5.io.object.RecordSet;
 import org.red5.io.object.Serializer;
 import org.red5.io.object.UnsignedInt;
-import org.red5.io.utils.HexDump;
 import org.red5.io.utils.XMLUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -423,7 +422,7 @@ public class Output extends org.red5.io.amf.Output {
     /** {@inheritDoc} */
     @Override
     protected void writeArbitraryObject(Object object) {
-        log.debug("writeArbitraryObject: {}", object);
+        log.debug("writeArbitraryObject: {}", object.getClass().getName());
         Class<?> objectClass = object.getClass();
         // If we need to serialize class information...
         if (!objectClass.isAnnotationPresent(Anonymous.class)) {
@@ -463,7 +462,7 @@ public class Output extends org.red5.io.amf.Output {
     @SuppressWarnings({ "rawtypes" })
     @Override
     public void writeObject(Object object) {
-        log.debug("writeObject: {} {}", object.getClass().getName(), object);
+        log.debug("writeObject: {}", object.getClass().getName());
         writeAMF3();
         buf.put(AMF3.TYPE_OBJECT);
         if (hasReference(object)) {
@@ -531,7 +530,7 @@ public class Output extends org.red5.io.amf.Output {
     /** {@inheritDoc} */
     @Override
     public void writeObject(Map<Object, Object> map) {
-        log.debug("writeObject: {}", map);
+        log.debug("writeObject: {}", map.keySet());
         writeAMF3();
         buf.put(AMF3.TYPE_OBJECT);
         if (hasReference(map)) {
@@ -629,7 +628,7 @@ public class Output extends org.red5.io.amf.Output {
      */
     @Override
     public void writeVectorInt(Vector<Integer> vector) {
-        log.debug("writeVectorInt: {}", vector);
+        log.debug("writeVectorInt - size: {}", vector.size());
         writeAMF3();
         buf.put(AMF3.TYPE_VECTOR_INT);
         if (hasReference(vector)) {
@@ -642,15 +641,6 @@ public class Output extends org.red5.io.amf.Output {
         for (Integer v : vector) {
             buf.putInt(v);
         }
-        // debug
-        if (log.isDebugEnabled()) {
-            int pos = buf.position();
-            buf.position(0);
-            StringBuilder sb = new StringBuilder();
-            HexDump.dumpHex(sb, buf.array());
-            log.debug("\n{}", sb);
-            buf.position(pos);
-        }
     }
 
     /**
@@ -660,7 +650,7 @@ public class Output extends org.red5.io.amf.Output {
      */
     @Override
     public void writeVectorUInt(Vector<Long> vector) {
-        log.debug("writeVectorUInt: {}", vector);
+        log.debug("writeVectorUInt - size: {}", vector.size());
         writeAMF3();
         buf.put(AMF3.TYPE_VECTOR_UINT);
         if (hasReference(vector)) {
@@ -685,7 +675,7 @@ public class Output extends org.red5.io.amf.Output {
      */
     @Override
     public void writeVectorNumber(Vector<Double> vector) {
-        log.debug("writeVectorNumber: {}", vector);
+        log.debug("writeVectorNumber - size: {}", vector.size());
         writeAMF3();
         buf.put(AMF3.TYPE_VECTOR_NUMBER);
         if (hasReference(vector)) {
@@ -708,7 +698,7 @@ public class Output extends org.red5.io.amf.Output {
      */
     @Override
     public void writeVectorObject(Vector<Object> vector) {
-        log.debug("writeVectorObject: {}", vector);
+        log.debug("writeVectorObject - size: {}", vector.size());
         writeAMF3();
         buf.put(AMF3.TYPE_VECTOR_OBJECT);
         if (hasReference(vector)) {
