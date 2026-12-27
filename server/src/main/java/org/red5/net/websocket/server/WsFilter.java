@@ -57,9 +57,8 @@ public class WsFilter implements Filter {
         HttpServletResponse resp = (HttpServletResponse) response;
         // Check to see if this WebSocket implementation has a matching mapping
         String requestUri = req.getRequestURI();
-        String queryString = req.getQueryString();
         String pathInfo = req.getPathInfo();
-        log.debug("Request uri: {} path info: {} query string: {}", requestUri, pathInfo, queryString);
+        log.debug("Request uri: {} path info: {}", requestUri, pathInfo);
         WsMappingResult mappingResult = sc.findMapping(contextPath);
         log.debug("WsMappingResult: {} for contextPath: {}", mappingResult, contextPath);
         if (mappingResult == null) {

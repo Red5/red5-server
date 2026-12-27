@@ -88,7 +88,7 @@ public class UpgradeUtil {
      * @throws java.io.IOException if any.
      */
     public static void doUpgrade(DefaultWsServerContainer sc, HttpServletRequest req, HttpServletResponse resp, ServerEndpointConfig sec, Map<String, String> pathParams) throws ServletException, IOException {
-        log.debug("doUpgrade - sc: {} sec: {} params: {}", sc, sec, pathParams);
+        log.debug("doUpgrade - sc: {} sec: {}", sc, sec);
         // Validate the rest of the headers and reject the request if that validation fails
         String key;
         String subProtocol = null;
@@ -207,7 +207,7 @@ public class UpgradeUtil {
         } catch (InstantiationException e) {
             throw new ServletException(e);
         }
-        log.debug("About to upgrade http session: {} qs: {}", wsRequest.getHttpSession(), wsRequest.getQueryString());
+        log.debug("About to upgrade http session: {}", wsRequest.getHttpSession());
         WsHttpUpgradeHandler wsHandler = req.upgrade(WsHttpUpgradeHandler.class);
         wsHandler.preInit(ep, perSessionServerEndpointConfig, sc, wsRequest, negotiatedExtensionsPhase2, subProtocol, transformation, pathParams, req.isSecure());
         // set preinit header

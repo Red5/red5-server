@@ -11,7 +11,6 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Map;
@@ -148,7 +147,7 @@ public class Output extends BaseOutput implements org.red5.io.object.Output {
     /** {@inheritDoc} */
     @Override
     public void writeArray(Collection<?> array) {
-        log.debug("writeArray - (collection source) array: {}", array);
+        log.debug("writeArray - (collection source) size: {}", array.size());
         if (!checkWriteReference(array)) {
             storeReference(array);
             buf.put(AMF.TYPE_ARRAY);
@@ -162,7 +161,7 @@ public class Output extends BaseOutput implements org.red5.io.object.Output {
     /** {@inheritDoc} */
     @Override
     public void writeArray(Object[] array) {
-        log.debug("writeArray - (array source) array: {}", Arrays.asList(array));
+        log.debug("writeArray - (array source)");
         if (array != null) {
             if (!checkWriteReference(array)) {
                 storeReference(array);
@@ -180,7 +179,7 @@ public class Output extends BaseOutput implements org.red5.io.object.Output {
     /** {@inheritDoc} */
     @Override
     public void writeArray(Object array) {
-        log.debug("writeArray - (object source) array: {}", array);
+        log.debug("writeArray - (object source)");
         if (array != null) {
             if (!checkWriteReference(array)) {
                 storeReference(array);
@@ -429,7 +428,7 @@ public class Output extends BaseOutput implements org.red5.io.object.Output {
             buf.put(AMF.TYPE_OBJECT);
             boolean isBeanMap = (map instanceof BeanMap);
             for (Map.Entry<Object, Object> entry : map.entrySet()) {
-                log.debug("Key: {} item: {}", entry.getKey(), entry.getValue());
+                log.debug("Key: {}", entry.getKey());
                 if (isBeanMap && "class".equals(entry.getKey())) {
                     continue;
                 }

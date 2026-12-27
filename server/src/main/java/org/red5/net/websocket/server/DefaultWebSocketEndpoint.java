@@ -55,7 +55,7 @@ public class DefaultWebSocketEndpoint extends Endpoint {
     @Override
     public void onOpen(Session session, EndpointConfig config) {
         if (isDebug) {
-            log.debug("Session opened: {}\n{}", session.getId(), session.getRequestParameterMap());
+            log.debug("Session opened: {}\n{}", session.getId(), session.getRequestParameterMap().keySet());
         }
         // user props from session
         Map<String, Object> userProps = session.getUserProperties();
