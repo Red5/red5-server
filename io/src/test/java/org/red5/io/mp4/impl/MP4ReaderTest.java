@@ -9,6 +9,7 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -78,6 +79,32 @@ public class MP4ReaderTest {
         } finally {
             readerLog.setLevel(level);
         }
+    }
+
+    @Test
+    public void testVideoTagsCarryCompositionTime() throws Exception {
+        // pts - dts of the first video packets as ffprobe reports them, in ms; the frames are stored out of display order
+        assertEquals(List.of(80, 80, 200, 80, 0, 40, 200), compositionTimes("mov_h265.mp4", 7));
+        // without a ctts box frames are displayed in the order they are decoded
+        assertEquals(List.of(0, 0, 0, 0, 0, 0, 0), compositionTimes("sample.mp4", 7));
+    }
+
+    /** Reads the signed 24-bit composition time from the first video frames of a file. */
+    private static List<Integer> compositionTimes(String fixture, int count) throws Exception {
+        List<Integer> times = new ArrayList<>();
+        MP4Reader reader = new MP4Reader(new File("target/test-classes/fixtures/" + fixture));
+        try {
+            while (times.size() < count && reader.hasMoreTags()) {
+                ITag tag = reader.readTag();
+                // skip the decoder configuration, whose packet type is 0
+                if (tag.getDataType() == IoConstants.TYPE_VIDEO && tag.getBody().get(1) == 1) {
+                    times.add((tag.getBody().get(2) << 16) | ((tag.getBody().get(3) & 0xff) << 8) | (tag.getBody().get(4) & 0xff));
+                }
+            }
+        } finally {
+            reader.close();
+        }
+        return times;
     }
 
     @SuppressWarnings("unchecked")

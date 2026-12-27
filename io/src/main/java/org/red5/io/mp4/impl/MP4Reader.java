@@ -184,8 +184,6 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
 
     private int prevFrameSize = 0;
 
-    private int prevVideoTS = -1;
-
     private List<MP4Frame> frames = new ArrayList<>();
 
     private long audioCount;
@@ -1052,8 +1050,8 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                                 //log.debug("Writing interframe prefix");
                                 data.put(PREFIX_VIDEO_FRAME);
                             }
-                            // match the sample with its ctts / mdhd adjustment time
-                            int timeOffset = prevVideoTS != -1 ? time - prevVideoTS : 0;
+                            // composition time: how long after its decode time the frame is displayed, in ms
+                            int timeOffset = (int) Math.round((frame.getTime() + frame.getTimeOffset() / videoTimeScale) * 1000.0) - time;
                             data.put((byte) ((timeOffset >>> 16) & 0xff));
                             data.put((byte) ((timeOffset >>> 8) & 0xff));
                             data.put((byte) (timeOffset & 0xff));
@@ -1067,7 +1065,6 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                             }
                             // track video frame count
                             videoCount++;
-                            prevVideoTS = time;
                         } else {
                             //log.debug("Writing audio prefix");
                             data.put(PREFIX_AUDIO_FRAME);
@@ -1358,7 +1355,6 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                 currentFrame = f;
                 break;
             }
-            prevVideoTS = (int) (frame.getTime() * 1000);
         }
         //
         log.debug("Setting current frame: {}", currentFrame);
