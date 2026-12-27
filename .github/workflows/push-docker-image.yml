@@ -5,6 +5,10 @@ on:
     types:
       - published
 
+# the called workflow only checks out a public repository; it pushes with the Docker Hub secrets
+permissions:
+  contents: read
+
 jobs:
   push-docker-image:
     uses: Red5/docker/.github/workflows/push-docker-image.yml@2bc7fea731644ad2caa781126fe71540e276895d
