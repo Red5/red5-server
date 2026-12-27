@@ -37,6 +37,7 @@ import org.jcodec.containers.mp4.MP4Util;
 import org.jcodec.containers.mp4.MP4Util.Movie;
 import org.jcodec.containers.mp4.boxes.AudioSampleEntry;
 import org.jcodec.containers.mp4.boxes.Box;
+import org.jcodec.containers.mp4.boxes.Box.LeafBox;
 import org.jcodec.containers.mp4.boxes.ChunkOffsets64Box;
 import org.jcodec.containers.mp4.boxes.ChunkOffsetsBox;
 import org.jcodec.containers.mp4.boxes.ColorExtension;
@@ -110,6 +111,21 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
     /** Video packet prefix for standard frames (interframe) */
     public final static byte[] PREFIX_VIDEO_FRAME = new byte[] { (byte) 0x27, (byte) 0x01 };
 
+    /** Enhanced RTMP prefix for the HEVC decoder configuration: keyframe, SequenceStart, "hvc1" */
+    private final static byte[] PREFIX_HEVC_CONFIG_FRAME = new byte[] { (byte) 0x90, 'h', 'v', 'c', '1' };
+
+    /** Enhanced RTMP prefix for HEVC keyframes: CodedFrames, "hvc1"; the composition time follows */
+    private final static byte[] PREFIX_HEVC_KEYFRAME = new byte[] { (byte) 0x91, 'h', 'v', 'c', '1' };
+
+    /** Enhanced RTMP prefix for HEVC interframes: CodedFrames, "hvc1"; the composition time follows */
+    private final static byte[] PREFIX_HEVC_FRAME = new byte[] { (byte) 0xa1, 'h', 'v', 'c', '1' };
+
+    /** Size of the fixed fields of a VisualSampleEntry (ISO/IEC 14496-12), after the box header */
+    private final static int VISUAL_SAMPLE_ENTRY_SIZE = 78;
+
+    /** The hvcC box type */
+    private final static int HVCC = 0x68766343;
+
     /**
      * File dataSource / channel
      */
@@ -128,6 +144,9 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
 
     // default video codec
     private String videoCodecId = "avc1"; // hvc1
+
+    /** Whether the video is HEVC, which is sent in Enhanced RTMP packets */
+    private boolean hevc;
 
     // default audio codec
     private String audioCodecId = "mp4a";
@@ -380,13 +399,11 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                                                             break;
                                                         case "hev1":
                                                             videoCodecId = "hev1";
-                                                            //HEV1Box hev1 = Box.asBox(HEV1Box.class, stbox);
-                                                            //processVideoSampleEntry((VideoSampleEntry) stbox, scale.get());
+                                                            processHevcSampleEntry((LeafBox) stbox);
                                                             break;
                                                         case "hvc1":
                                                             videoCodecId = "hvc1";
-                                                            //HVC1Box hvc1 = Box.asBox(HVC1Box.class, stbox);
-                                                            processVideoSampleEntry((VideoSampleEntry) stbox, scale.get());
+                                                            processHevcSampleEntry((LeafBox) stbox);
                                                             break;
                                                         default:
                                                             log.warn("Unhandled sample description box: {}", stbox);
@@ -672,6 +689,28 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         });
     }
 
+    /**
+     * Reads the HEVC decoder configuration from a hvc1 or hev1 sample entry. JCodec does not know these entries and leaves them unparsed.
+     */
+    private void processHevcSampleEntry(LeafBox entry) {
+        hevc = true;
+        ByteBuffer data = entry.getData().slice();
+        // the child boxes follow the fixed fields of the visual sample entry
+        int pos = VISUAL_SAMPLE_ENTRY_SIZE;
+        while (pos + 8 <= data.limit()) {
+            int size = data.getInt(pos);
+            if (size < 8 || size > data.limit() - pos) {
+                break;
+            }
+            if (data.getInt(pos + 4) == HVCC) {
+                videoDecoderBytes = toBytes(data.slice(pos + 8, size - 8));
+                return;
+            }
+            pos += size;
+        }
+        log.warn("No HEVC decoder configuration found in {}", entry.getFourcc());
+    }
+
     /** Copies the remaining bytes; the array backing a parsed buffer holds the whole box. */
     private static byte[] toBytes(ByteBuffer buffer) {
         byte[] bytes = new byte[buffer.remaining()];
@@ -757,13 +796,6 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                     avcC.getSpsList().forEach(sps -> log.debug("SPS: {}", sps));
                     avcC.getPpsList().forEach(pps -> log.debug("PPS: {}", pps));
                     videoDecoderBytes = avcDecoderConfiguration(avcC);
-                    break;
-                case "hvcC": // videoCodecId = "hvc1"
-                    // hvc1 size 682 offset 581
-                    //HVC1Box avc1 = Box.asBox(HVC1Box.class, vse);
-                    // hvcC size 574 offset 667
-                    //HvcCBox hvcC = Box.asBox(HvcCBox.class, box);
-                    //HvcCBox hvcC = Box.asBox(HvcCBox.class, box);
                     break;
                 case "btrt":
                     //BitRateBox btrt = Box.asBox(BitRateBox.class, box);
@@ -1020,7 +1052,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
             //video tag #1
             body = IoBuffer.allocate(41);
             body.setAutoExpand(true);
-            body.put(PREFIX_VIDEO_CONFIG_FRAME); //prefix
+            body.put(hevc ? PREFIX_HEVC_CONFIG_FRAME : PREFIX_VIDEO_CONFIG_FRAME); //prefix
             if (videoDecoderBytes != null) {
                 //because of other processing we do this check
                 if (log.isDebugEnabled()) {
@@ -1094,7 +1126,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                     // determine frame type and packet body padding
                     byte type = frame.getType();
                     // assume video type
-                    int pad = 5;
+                    int pad = hevc ? 8 : 5;
                     if (type == TYPE_AUDIO) {
                         pad = 2;
                     }
@@ -1105,10 +1137,10 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                         if (type == TYPE_VIDEO) {
                             if (frame.isKeyFrame()) {
                                 //log.debug("Writing keyframe prefix");
-                                data.put(PREFIX_VIDEO_KEYFRAME);
+                                data.put(hevc ? PREFIX_HEVC_KEYFRAME : PREFIX_VIDEO_KEYFRAME);
                             } else {
                                 //log.debug("Writing interframe prefix");
-                                data.put(PREFIX_VIDEO_FRAME);
+                                data.put(hevc ? PREFIX_HEVC_FRAME : PREFIX_VIDEO_FRAME);
                             }
                             // composition time: how long after its decode time the frame is displayed, in ms
                             int timeOffset = (int) Math.round((frame.getTime() + frame.getTimeOffset() / videoTimeScale) * 1000.0) - time;
@@ -1116,7 +1148,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                             data.put((byte) ((timeOffset >>> 8) & 0xff));
                             data.put((byte) (timeOffset & 0xff));
                             if (log.isTraceEnabled()) {
-                                byte[] prefix = new byte[5];
+                                byte[] prefix = new byte[pad];
                                 int p = data.position();
                                 data.position(0);
                                 data.get(prefix);
