@@ -42,6 +42,7 @@ import org.jcodec.containers.mp4.boxes.ChunkOffsets64Box;
 import org.jcodec.containers.mp4.boxes.ChunkOffsetsBox;
 import org.jcodec.containers.mp4.boxes.ColorExtension;
 import org.jcodec.containers.mp4.boxes.CompositionOffsetsBox;
+import org.jcodec.containers.mp4.boxes.Edit;
 import org.jcodec.containers.mp4.boxes.HandlerBox;
 import org.jcodec.containers.mp4.boxes.MediaBox;
 import org.jcodec.containers.mp4.boxes.MediaHeaderBox;
@@ -178,6 +179,9 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
 
     private double videoTimeScale;
 
+    /** Time in seconds at which the first sample of each track is due, from the edit lists */
+    private double videoStartTime, audioStartTime;
+
     private int avcLevel;
 
     private int avcProfile;
@@ -295,8 +299,10 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                 MP4TrackType trackType = TrakBox.getTrackType(trak);
                 if (trackType == MP4TrackType.SOUND) {
                     hasAudio = true;
+                    audioStartTime = editStartTime(trak.getEdits(), timeScale, trak.getTimescale());
                 } else if (trackType == MP4TrackType.VIDEO) {
                     hasVideo = true;
+                    videoStartTime = editStartTime(trak.getEdits(), timeScale, trak.getTimescale());
                 }
                 trak.getBoxes().forEach(box -> {
                     AtomicBoolean isAudio = new AtomicBoolean(false), isVideo = new AtomicBoolean(false);
@@ -709,6 +715,32 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
             pos += size;
         }
         log.warn("No HEVC decoder configuration found in {}", entry.getFourcc());
+    }
+
+    /**
+     * Returns the time at which the first sample of a track is due according to its edit list. This covers a delayed start (empty edits) and
+     * a start within the media; samples before that start are still played, and any further edits are ignored.
+     *
+     * @param edits
+     *            the track's edits, may be null
+     * @param movieTimeScale
+     *            time scale of the edit durations
+     * @param mediaTimeScale
+     *            time scale of the edit media times
+     * @return time in seconds, negative if the edit list skips the start of the media
+     */
+    static double editStartTime(List<Edit> edits, long movieTimeScale, long mediaTimeScale) {
+        double start = 0;
+        if (edits != null && movieTimeScale > 0 && mediaTimeScale > 0) {
+            for (Edit edit : edits) {
+                if (edit.getMediaTime() >= 0) {
+                    return start - edit.getMediaTime() / (double) mediaTimeScale;
+                }
+                // an empty edit, nothing is presented for its duration
+                start += edit.getDuration() / (double) movieTimeScale;
+            }
+        }
+        return start;
     }
 
     /** Copies the remaining bytes; the array backing a parsed buffer holds the whole box. */
@@ -1231,6 +1263,10 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
         // Maps positions, samples, timestamps to one another
         timePosMap = new HashMap<>();
         samplePosMap = new HashMap<>();
+        // edits may start a track before zero, which tags can not express; delay both tracks equally to keep them in sync
+        double delay = Math.max(0, -Math.min(hasVideo ? videoStartTime : 0, hasAudio ? audioStartTime : 0));
+        videoStartTime += delay;
+        audioStartTime += delay;
         // tag == sample
         int sample = 1;
         // position
@@ -1258,7 +1294,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                         //log.debug("Position: {}", pos);
                         samplePosMap.put(sample, pos);
                         // calculate ts
-                        double ts = (videoSampleDuration * (sample - 1)) / videoTimeScale;
+                        double ts = videoStartTime + (videoSampleDuration * (sample - 1)) / videoTimeScale;
                         // check to see if the sample is a keyframe
                         boolean keyframe = false;
                         // some files appear not to have sync samples
@@ -1339,7 +1375,7 @@ public class MP4Reader implements IoConstants, ITagReader, IKeyFrameDataAnalyzer
                     pos = audioChunkOffsets[(int) (chunk - 1)];
                     while (sampleCount > 0) {
                         // calculate ts
-                        double ts = (audioSampleDuration * (sample - 1)) / audioTimeScale;
+                        double ts = audioStartTime + (audioSampleDuration * (sample - 1)) / audioTimeScale;
                         // sample size
                         int size = 0;
                         // if we have no samples, skip size check as its probably not aac
