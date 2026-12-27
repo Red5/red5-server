@@ -75,7 +75,8 @@ public class EnhancedCodedFramesTest {
     public void testCompositionTimeIsSigned24Bit() {
         int timestamp = 1000;
         for (int compositionTime : new int[] { 0, 33, 200, 40000, -40 }) {
-            video.addData(IoBuffer.wrap(packet(KEYFRAME, compositionTime, 1)), timestamp += 1000);
+            video.addData(IoBuffer.wrap(packet(KEYFRAME, compositionTime, 1)), timestamp);
+            timestamp += 1000;
             FrameData[] keyframes = video.getKeyframes();
             assertEquals(compositionTime, keyframes[keyframes.length - 1].getCompTimeOffset());
         }
