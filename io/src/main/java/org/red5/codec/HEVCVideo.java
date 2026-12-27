@@ -16,13 +16,7 @@ import org.apache.mina.core.buffer.IoBuffer;
  *
  * @author Paul Gregoire (mondain@gmail.com)
  */
-public class HEVCVideo extends AbstractVideo implements IEnhancedRTMPVideoCodec {
-
-    /**
-     * Video decoder configuration record to start the sequence. See ISO/IEC 14496-15, 8.3.3.1.2 for the description of
-     * HEVCDecoderConfigurationRecord
-     */
-    private FrameData decoderConfiguration;
+public class HEVCVideo extends AbstractNaluVideo {
 
     {
         codec = VideoCodec.HEVC;
@@ -105,107 +99,6 @@ public class HEVCVideo extends AbstractVideo implements IEnhancedRTMPVideoCodec 
                 }
                 break;
         }
-    }
-
-    /** {@inheritDoc} */
-    @SuppressWarnings("incomplete-switch")
-    public void handleFrame(VideoPacketType packetType, VideoFrameType frameType, IoBuffer data, int timestamp) {
-        switch (packetType) {
-            case SequenceStart:
-                if (frameType == VideoFrameType.KEYFRAME) {
-                    if (isDebug) {
-                        log.debug("Decoder configuration");
-                    }
-                    // Store HEVCDecoderConfigurationRecord data
-                    if (decoderConfiguration == null) {
-                        decoderConfiguration = new FrameData(data);
-                    } else {
-                        decoderConfiguration.setData(data);
-                    }
-                    // new sequence, clear keyframe and interframe collections
-                    softReset();
-                }
-                break;
-            case CodedFramesX: // pass coded data without comp time offset
-                switch (frameType) {
-                    case KEYFRAME: // keyframe
-                        if (isDebug) {
-                            log.debug("Keyframe - keyframeTimestamp: {}", keyframeTimestamp);
-                        }
-                        // get the time stamp and compare with the current value
-                        if (timestamp != keyframeTimestamp) {
-                            //log.trace("New keyframe");
-                            // new keyframe
-                            keyframeTimestamp = timestamp;
-                            // if its a new keyframe, clear keyframe and interframe collections
-                            softReset();
-                        }
-                        // store keyframe
-                        keyframes.add(new FrameData(data));
-                        break;
-                    case INTERFRAME:
-                        if (bufferInterframes) {
-                            if (isDebug) {
-                                log.debug("Interframe - timestamp: {}", timestamp);
-                            }
-                            if (interframes == null) {
-                                interframes = new CopyOnWriteArrayList<>();
-                            }
-                            try {
-                                int lastInterframe = numInterframes.getAndIncrement();
-                                //log.trace("Buffering interframe #{}", lastInterframe);
-                                if (lastInterframe < interframes.size()) {
-                                    interframes.get(lastInterframe).setData(data);
-                                } else {
-                                    interframes.add(new FrameData(data));
-                                }
-                            } catch (Throwable e) {
-                                log.warn("Failed to buffer interframe", e);
-                            }
-                            //log.trace("Interframes: {}", interframes.size());
-                        }
-                        break;
-                }
-                break;
-            case CodedFrames: // pass coded data with SI24 composition time offset
-                if (data.remaining() < 3) {
-                    return;
-                }
-                int compTimeOffset = (data.get() << 16 | data.get() << 8 | data.get());
-                switch (frameType) {
-                    case KEYFRAME: // keyframe
-                        if (isDebug) {
-                            log.debug("Keyframe - keyframeTimestamp: {} compTimeOffset: {}", keyframeTimestamp, compTimeOffset);
-                        }
-                        keyframes.add(new FrameData(data, compTimeOffset));
-                        break;
-                    case INTERFRAME:
-                        if (bufferInterframes) {
-                            if (isDebug) {
-                                log.debug("Interframe - compTimeOffset: {}", compTimeOffset);
-                            }
-                            if (interframes == null) {
-                                interframes = new CopyOnWriteArrayList<>();
-                            }
-                            try {
-                                int lastInterframe = numInterframes.getAndIncrement();
-                                if (lastInterframe < interframes.size()) {
-                                    interframes.get(lastInterframe).setData(data);
-                                } else {
-                                    interframes.add(new FrameData(data));
-                                }
-                            } catch (Throwable e) {
-                                log.warn("Failed to buffer interframe", e);
-                            }
-                        }
-                        break;
-                }
-                break;
-            default:
-                // not handled
-                break;
-        }
-        data.rewind();
     }
 
     //    /** {@inheritDoc} */
@@ -392,11 +285,5 @@ public class HEVCVideo extends AbstractVideo implements IEnhancedRTMPVideoCodec 
     //        data.rewind();
     //        return result;
     //    }
-
-    /** {@inheritDoc} */
-    @Override
-    public IoBuffer getDecoderConfiguration() {
-        return decoderConfiguration != null ? decoderConfiguration.getFrame() : null;
-    }
 
 }
