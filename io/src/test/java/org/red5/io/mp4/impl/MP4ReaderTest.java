@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -87,6 +88,28 @@ public class MP4ReaderTest {
         assertEquals(List.of(80, 80, 200, 80, 0, 40, 200), compositionTimes("mov_h265.mp4", 7));
         // without a ctts box frames are displayed in the order they are decoded
         assertEquals(List.of(0, 0, 0, 0, 0, 0, 0), compositionTimes("sample.mp4", 7));
+    }
+
+    @Test
+    public void testDecoderConfigurationTags() throws Exception {
+        // the decoder configurations stored in the file, as ffprobe reports them
+        String avcC = "0164001effe100196764001eacd940a02fb011000003000100000300320f162d96010006" + "68ebe3cb22c0fdf8f800";
+        String aac = "119056e500";
+        MP4Reader reader = new MP4Reader(new File("target/test-classes/fixtures/mov_h264.mp4"));
+        try {
+            assertEquals(IoConstants.TYPE_METADATA, reader.readTag().getDataType());
+            assertEquals("1700000000" + avcC, body(reader.readTag()));
+            assertEquals("af00" + aac, body(reader.readTag()));
+        } finally {
+            reader.close();
+        }
+    }
+
+    private static String body(ITag tag) {
+        byte[] body = new byte[tag.getBody().limit()];
+        tag.getBody().position(0);
+        tag.getBody().get(body);
+        return HexFormat.of().formatHex(body);
     }
 
     /** Reads the signed 24-bit composition time from the first video frames of a file. */
