@@ -6,17 +6,23 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.Test;
 import org.red5.io.ITag;
 import org.red5.io.IoConstants;
 import org.red5.io.flv.IKeyFrameDataAnalyzer.KeyFrameMeta;
+import org.red5.io.mp4.MP4Frame;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
 
 public class MP4ReaderTest {
 
@@ -54,6 +60,33 @@ public class MP4ReaderTest {
             }
             assertTrue("expected video tags", types.contains(IoConstants.TYPE_VIDEO));
             assertTrue("expected audio tags", types.contains(IoConstants.TYPE_AUDIO));
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    public void testTraceLoggingKeepsCompositionOffsets() throws Exception {
+        ch.qos.logback.classic.Logger readerLog = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(MP4Reader.class);
+        Level level = readerLog.getLevel();
+        try {
+            readerLog.setLevel(Level.INFO);
+            List<Integer> expected = compositionOffsets();
+            assertTrue("fixture has no composition offsets", expected.stream().anyMatch(o -> o != 0));
+            readerLog.setLevel(Level.TRACE);
+            assertEquals(expected, compositionOffsets());
+        } finally {
+            readerLog.setLevel(level);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Integer> compositionOffsets() throws Exception {
+        MP4Reader reader = new MP4Reader(new File("target/test-classes/fixtures/mov_h265.mp4"));
+        try {
+            Field frames = MP4Reader.class.getDeclaredField("frames");
+            frames.setAccessible(true);
+            return ((List<MP4Frame>) frames.get(reader)).stream().map(MP4Frame::getTimeOffset).collect(Collectors.toList());
         } finally {
             reader.close();
         }
