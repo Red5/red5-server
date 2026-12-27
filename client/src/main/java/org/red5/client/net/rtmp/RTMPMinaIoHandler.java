@@ -9,7 +9,6 @@ package org.red5.client.net.rtmp;
 
 import java.lang.ref.WeakReference;
 
-import org.apache.commons.codec.binary.Hex;
 import org.apache.mina.core.buffer.IoBuffer;
 import org.apache.mina.core.service.IoHandlerAdapter;
 import org.apache.mina.core.session.IoSession;
@@ -174,7 +173,7 @@ public class RTMPMinaIoHandler extends IoHandlerAdapter {
             }
             handler.messageSent(conn, (Packet) message);
         } else {
-            log.trace("messageSent: {}", Hex.encodeHexString(((IoBuffer) message).array()));
+            log.trace("messageSent: {} bytes", ((IoBuffer) message).limit());
         }
     }
 

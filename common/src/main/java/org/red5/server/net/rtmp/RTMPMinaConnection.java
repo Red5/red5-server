@@ -509,7 +509,7 @@ public class RTMPMinaConnection extends RTMPConnection implements RTMPMinaConnec
         log.trace("Encoder lock - permits: {} queue length: {}", encoderLock.availablePermits(), encoderLock.getQueueLength());
         log.trace("Client streams: {} used: {}", getStreams().size(), getUsedStreamCount());
         if (!getAttributes().isEmpty()) {
-            log.trace("Attributes: {}", getAttributes());
+            log.trace("Attributes: {}", getAttributes().keySet());
         }
         getBasicScopes().forEachRemaining(scope -> {
             log.trace("Scope: {}", scope);

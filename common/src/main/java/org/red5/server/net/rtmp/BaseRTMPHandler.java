@@ -208,7 +208,7 @@ public abstract class BaseRTMPHandler implements IRTMPHandler, Constants, Status
      */
     protected String getHostname(String url) {
         if (isDebug) {
-            log.debug("getHostname - url: {}", url);
+            log.debug("getHostname");
         }
         String[] parts = url.split("/");
         if (parts.length == 2) {

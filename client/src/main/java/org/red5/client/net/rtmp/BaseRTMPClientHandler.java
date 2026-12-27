@@ -7,7 +7,6 @@
 
 package org.red5.client.net.rtmp;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -246,6 +245,11 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
         connect(server, port, connectionParams, connectCallback, null);
     }
 
+    /** Drops the query string for logging, since it can carry a stream key or token. */
+    private static String withoutQuery(String name) {
+        return name != null ? name.split("\\?", 2)[0] : null;
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -253,8 +257,8 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
      */
     @Override
     public void connect(String server, int port, Map<String, Object> connectionParams, IPendingServiceCallback connectCallback, Object[] connectCallArguments) {
-        log.debug("connect server: {} port {} connect - params: {} callback: {} args: {}", new Object[] { server, port, connectionParams, connectCallback, Arrays.toString(connectCallArguments) });
-        log.info("{}://{}:{}/{}", new Object[] { protocol, server, port, connectionParams.get("app") });
+        log.debug("connect server: {} port {} connect - params: {} callback: {} args: {}", new Object[] { server, port, connectionParams.keySet(), connectCallback, connectCallArguments != null ? connectCallArguments.length : 0 });
+        log.info("{}://{}:{}/{}", new Object[] { protocol, server, port, withoutQuery(String.valueOf(connectionParams.get("app"))) });
         this.connectionParams = connectionParams;
         this.connectArguments = connectCallArguments;
         if (!connectionParams.containsKey("objectEncoding")) {
@@ -498,7 +502,7 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
      */
     @Override
     public void invoke(String method, Object[] params, IPendingServiceCallback callback) {
-        log.debug("invoke method: {} params {} callback {}", new Object[] { method, params, callback });
+        log.debug("invoke method: {} params {} callback {}", new Object[] { method, params != null ? params.length : 0, callback });
         if (conn != null) {
             conn.invoke(method, params, callback);
         } else {
@@ -569,7 +573,7 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
     /** {@inheritDoc} */
     @Override
     public void publish(Number streamId, String name, String mode, INetStreamEventHandler handler) {
-        log.debug("publish - stream id: {}, name: {}, mode: {}", streamId, name, mode);
+        log.debug("publish - stream id: {}, name: {}, mode: {}", streamId, withoutQuery(name), mode);
         // setup the netstream handler
         if (handler != null) {
             final int sid = streamId.intValue();
@@ -622,7 +626,7 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
     /** {@inheritDoc} */
     @Override
     public void play(Number streamId, String name, int start, int length) {
-        log.debug("play stream {}, name: {}, start {}, length {}", new Object[] { streamId, name, start, length });
+        log.debug("play stream {}, name: {}, start {}, length {}", new Object[] { streamId, withoutQuery(name), start, length });
         if (conn != null) {
             // get the channel
             int channel = getChannelForStreamId(streamId);
@@ -806,7 +810,7 @@ public abstract class BaseRTMPClientHandler extends BaseRTMPHandler implements I
         log.trace("onCommand: {}, id: {}", command, command.getTransactionId());
         final IServiceCall call = command.getCall();
         final String methodName = call.getServiceMethodName();
-        log.debug("Service name: {} args[0]: {}", methodName, (call.getArguments().length != 0 ? call.getArguments()[0] : ""));
+        log.debug("Service name: {} args: {}", methodName, call.getArguments().length);
         if ("_result".equals(methodName) || "_error".equals(methodName)) {
             final IPendingServiceCall pendingCall = conn.getPendingCall(command.getTransactionId());
             log.debug("Received result for pending call - {}", pendingCall);

@@ -150,7 +150,7 @@ public class StreamService implements IStreamService {
 
     /** {@inheritDoc} */
     public void initStream(Number streamId, Object idk) {
-        log.info("initStream parameter #2: {}", idk);
+        log.info("initStream parameter #2: {}", idk != null ? idk.getClass().getName() : null);
         initStream(streamId);
     }
 
@@ -337,7 +337,6 @@ public class StreamService implements IStreamService {
 
     /** {@inheritDoc} */
     public void play(String name, int start, int length, boolean flushPlaylist) {
-        log.debug("Play called - name: {} start: {} length: {} flush playlist: {}", new Object[] { name, start, length, flushPlaylist });
         IConnection conn = Red5.getConnectionLocal();
         // pull querystring if it exists and add to the connection; similar to publish
         Map<String, String> params = null;
@@ -367,6 +366,8 @@ public class StreamService implements IStreamService {
             // grab the streams name
             name = name.substring(0, name.indexOf("?"));
         }
+        // logged without the query string, which can carry credentials
+        log.debug("Play called - name: {} start: {} length: {} flush playlist: {}", name, start, length, flushPlaylist);
         if (conn instanceof IStreamCapableConnection) {
             IScope scope = conn.getScope();
             IStreamCapableConnection streamConn = (IStreamCapableConnection) conn;
@@ -693,7 +694,7 @@ public class StreamService implements IStreamService {
             }
             // grab the streams name
             name = name.substring(0, name.indexOf("?"));
-            log.debug("publish called with name: {} and mode: {}; query string: {}", name, mode, queryString);
+            log.debug("publish called with name: {} and mode: {}; query params: {}", name, mode, params.keySet());
         } else {
             log.debug("publish called with name: {} and mode: {}", name, mode);
         }

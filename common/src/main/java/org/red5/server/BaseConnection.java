@@ -177,7 +177,7 @@ public abstract class BaseConnection extends AttributeStore implements IConnecti
     @ConstructorProperties({ "type", "host", "remoteAddress", "remotePort", "path", "sessionId" })
     public BaseConnection(String type, String host, String remoteAddress, int remotePort, String path, String sessionId, Map<String, Object> params) {
         log.debug("New BaseConnection - type: {} host: {} remoteAddress: {} remotePort: {} path: {} sessionId: {}", new Object[] { type, host, remoteAddress, remotePort, path, sessionId });
-        log.debug("Params: {}", params);
+        log.debug("Params: {}", params != null ? params.keySet() : null);
         if (type != null) {
             this.type = IConnection.Type.valueOf(type.toUpperCase());
         } else {
@@ -433,12 +433,7 @@ public abstract class BaseConnection extends AttributeStore implements IConnecti
      */
     public boolean connect(IScope newScope, Object[] params) {
         if (log.isDebugEnabled()) {
-            log.debug("Connect args / params: {}", params);
-            if (params != null) {
-                for (Object p : params) {
-                    log.debug("Param: {}", p);
-                }
-            }
+            log.debug("Connect args / params: {}", params != null ? params.length : 0);
         }
         scope = (Scope) newScope;
         return scope.connect(this, params);

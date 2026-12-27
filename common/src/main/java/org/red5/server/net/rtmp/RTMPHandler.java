@@ -7,7 +7,6 @@
 
 package org.red5.server.net.rtmp;
 
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -343,7 +342,7 @@ public class RTMPHandler extends BaseRTMPHandler {
             // Get parameters passed from client to NetConnection#connection
             final Map<String, Object> params = command.getConnectionParams();
             if (isDebug) {
-                log.debug("Connection params: {}", params);
+                log.debug("Connection params: {}", params != null ? params.keySet() : null);
             }
             // Get hostname
             String host = getHostname((String) params.get("tcUrl"));
@@ -370,7 +369,7 @@ public class RTMPHandler extends BaseRTMPHandler {
                         if (scope != null) {
                             Object[] callArgs = call.getArguments();
                             if (isDebug) {
-                                log.debug("Connecting to: {} conn: {} scope: {} call: {} args: {}", scope.getName(), conn, scope, call, Arrays.toString(callArgs));
+                                log.debug("Connecting to: {} conn: {} scope: {} call: {}", scope.getName(), conn, scope, call);
                             }
                             // if scope connection is allowed
                             if (scope.isConnectionAllowed(conn)) {

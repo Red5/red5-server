@@ -269,7 +269,7 @@ public class Notify extends BaseEvent implements ICommand, IStreamData<Notify>, 
             SerializeUtils.ByteArrayToByteBuffer(byteBuf, data);
         }
         if (log.isTraceEnabled()) {
-            log.trace("readExternal - transactionId: {} connectionParams: {} call: {}", transactionId, connectionParams, call);
+            log.trace("readExternal - transactionId: {} connectionParams: {} call: {}", transactionId, connectionParams != null ? connectionParams.keySet() : null, call);
         }
     }
 
@@ -278,7 +278,7 @@ public class Notify extends BaseEvent implements ICommand, IStreamData<Notify>, 
     public void writeExternal(ObjectOutput out) throws IOException {
         super.writeExternal(out);
         if (log.isTraceEnabled()) {
-            log.trace("writeExternal - transactionId: {} connectionParams: {} call: {}", transactionId, connectionParams, call);
+            log.trace("writeExternal - transactionId: {} connectionParams: {} call: {}", transactionId, connectionParams != null ? connectionParams.keySet() : null, call);
         }
         out.writeObject(call);
         out.writeObject(connectionParams);
