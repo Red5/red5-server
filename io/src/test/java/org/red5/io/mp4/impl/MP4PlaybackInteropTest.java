@@ -26,33 +26,40 @@ import org.red5.io.ITag;
  */
 public class MP4PlaybackInteropTest {
 
-    private static final File FIXTURE = new File("target/test-classes/fixtures/mov_h264.mp4");
+    private static final File H264 = new File("target/test-classes/fixtures/mov_h264.mp4");
+
+    private static final File H265 = new File("target/test-classes/fixtures/mov_h265.mp4");
 
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
 
     @Test
-    public void testVideoDecodesToTheSamePictures() throws Exception {
-        assertSameDecodedFrames("0:v:0");
+    public void testH264DecodesToTheSamePictures() throws Exception {
+        assertSameDecodedFrames(H264, "0:v:0");
+    }
+
+    @Test
+    public void testH265DecodesToTheSamePictures() throws Exception {
+        assertSameDecodedFrames(H265, "0:v:0");
     }
 
     @Test
     public void testAudioDecodesToTheSameSamples() throws Exception {
-        assertSameDecodedFrames("0:a:0");
+        assertSameDecodedFrames(H264, "0:a:0");
     }
 
-    private void assertSameDecodedFrames(String stream) throws Exception {
+    private void assertSameDecodedFrames(File mp4, String stream) throws Exception {
         File flv = tmp.newFile("playback.flv");
-        writeFlv(flv);
+        writeFlv(mp4, flv);
         // MP4Reader does not apply edit lists, which here trim the priming samples of the audio encoder
-        List<String> expected = decode(FIXTURE, stream, "-ignore_editlist", "1");
+        List<String> expected = decode(mp4, stream, "-ignore_editlist", "1");
         assertFalse("nothing decoded from the MP4", expected.isEmpty());
         assertEquals(expected, decode(flv, stream));
     }
 
     /** Stores the tags as they are; FLVWriter would add metadata of its own. */
-    private static void writeFlv(File file) throws IOException {
-        MP4Reader reader = new MP4Reader(FIXTURE);
+    private static void writeFlv(File mp4, File file) throws IOException {
+        MP4Reader reader = new MP4Reader(mp4);
         try (DataOutputStream out = new DataOutputStream(new FileOutputStream(file))) {
             out.write(new byte[] { 'F', 'L', 'V', 1, 5, 0, 0, 0, 9, 0, 0, 0, 0 });
             while (reader.hasMoreTags()) {

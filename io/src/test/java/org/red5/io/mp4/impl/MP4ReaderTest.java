@@ -9,6 +9,8 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -16,7 +18,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.red5.io.ITag;
 import org.red5.io.IoConstants;
 import org.red5.io.flv.IKeyFrameDataAnalyzer.KeyFrameMeta;
@@ -29,6 +33,9 @@ import ch.qos.logback.classic.Level;
 public class MP4ReaderTest {
 
     private static Logger log = LoggerFactory.getLogger(MP4ReaderTest.class);
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
 
     @Test
     public void testReadH264Aac() throws Exception {
@@ -105,6 +112,45 @@ public class MP4ReaderTest {
         }
     }
 
+    @Test
+    public void testHevcTagsUseEnhancedRtmp() throws Exception {
+        File hev1 = new File("target/test-classes/fixtures/mov_h265.mp4");
+        File hvc1 = tmp.newFile("hvc1.mp4");
+        byte[] mp4 = Files.readAllBytes(hev1.toPath());
+        // the hvcC box follows its size and type
+        int hvcC = indexOf(mp4, "hvcC");
+        String config = HexFormat.of().formatHex(mp4, hvcC + 4, hvcC - 4 + ByteBuffer.wrap(mp4).getInt(hvcC - 4));
+        // the two sample entries differ in name only, for this purpose
+        System.arraycopy("hvc1".getBytes(StandardCharsets.US_ASCII), 0, mp4, indexOf(mp4, "hev1"), 4);
+        Files.write(hvc1.toPath(), mp4);
+        for (File file : List.of(hev1, hvc1)) {
+            MP4Reader reader = new MP4Reader(file);
+            try {
+                assertEquals(IoConstants.TYPE_METADATA, reader.readTag().getDataType());
+                // keyframe + SequenceStart, "hvc1"
+                assertEquals(file.getName(), "9068766331" + config, body(reader.readTag()));
+                assertEquals("af00119056e500", body(reader.readTag()));
+                List<String> frames = new ArrayList<>();
+                while (frames.size() < 2) {
+                    ITag tag = reader.readTag();
+                    if (tag.getDataType() == IoConstants.TYPE_VIDEO) {
+                        frames.add(body(tag).substring(0, 16));
+                    }
+                }
+                // keyframe then interframe, both CodedFrames with a composition time of 80 ms
+                assertEquals(List.of("9168766331000050", "a168766331000050"), frames);
+            } finally {
+                reader.close();
+            }
+        }
+    }
+
+    private static int indexOf(byte[] data, String fourcc) {
+        int index = new String(data, StandardCharsets.ISO_8859_1).indexOf(fourcc);
+        assertTrue("no " + fourcc, index > 0);
+        return index;
+    }
+
     private static String body(ITag tag) {
         byte[] body = new byte[tag.getBody().limit()];
         tag.getBody().position(0);
@@ -119,9 +165,15 @@ public class MP4ReaderTest {
         try {
             while (times.size() < count && reader.hasMoreTags()) {
                 ITag tag = reader.readTag();
-                // skip the decoder configuration, whose packet type is 0
-                if (tag.getDataType() == IoConstants.TYPE_VIDEO && tag.getBody().get(1) == 1) {
-                    times.add((tag.getBody().get(2) << 16) | ((tag.getBody().get(3) & 0xff) << 8) | (tag.getBody().get(4) & 0xff));
+                if (tag.getDataType() == IoConstants.TYPE_VIDEO) {
+                    // enhanced tags keep the packet type in the first byte and have a fourcc before the composition time
+                    boolean enhanced = tag.getBody().get(0) < 0;
+                    int packetType = enhanced ? tag.getBody().get(0) & 0x0f : tag.getBody().get(1);
+                    int pos = enhanced ? 5 : 2;
+                    // skip the decoder configuration, whose packet type is 0
+                    if (packetType == 1) {
+                        times.add((tag.getBody().get(pos) << 16) | ((tag.getBody().get(pos + 1) & 0xff) << 8) | (tag.getBody().get(pos + 2) & 0xff));
+                    }
                 }
             }
         } finally {
