@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.jcodec.containers.mp4.boxes.Edit;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -107,6 +108,51 @@ public class MP4ReaderTest {
             assertEquals(IoConstants.TYPE_METADATA, reader.readTag().getDataType());
             assertEquals("1700000000" + avcC, body(reader.readTag()));
             assertEquals("af00" + aac, body(reader.readTag()));
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    public void testEditListsKeepTracksInSync() throws Exception {
+        // the edits skip 80 ms of video and 21.3 ms of audio, so audio starts 58.7 ms after the video's decode time
+        assertEquals(List.of(0, 59), firstTimestamps("mov_h264.mp4"));
+        // only audio is skipped
+        assertEquals(List.of(21, 0), firstTimestamps("bbb.mp4"));
+        // nothing is skipped
+        assertEquals(List.of(0, 0), firstTimestamps("sample.mp4"));
+    }
+
+    @Test
+    public void testEditStartTime() {
+        assertEquals(0, MP4Reader.editStartTime(null, 1000, 48000), 0);
+        assertEquals(0, MP4Reader.editStartTime(List.of(new Edit(5000, 0, 1)), 1000, 48000), 0);
+        // starts within the media
+        assertEquals(-0.5, MP4Reader.editStartTime(List.of(new Edit(5000, 24000, 1)), 1000, 48000), 1e-9);
+        // an empty edit delays the start
+        assertEquals(0.7, MP4Reader.editStartTime(List.of(new Edit(700, -1, 1), new Edit(5000, 0, 1)), 1000, 48000), 1e-9);
+        assertEquals(0.2, MP4Reader.editStartTime(List.of(new Edit(700, -1, 1), new Edit(5000, 24000, 1)), 1000, 48000), 1e-9);
+        // later edits do not move the start
+        assertEquals(0, MP4Reader.editStartTime(List.of(new Edit(1000, 0, 1), new Edit(1000, 96000, 1)), 1000, 48000), 0);
+    }
+
+    /** Timestamps of the first video and audio frame. */
+    private static List<Integer> firstTimestamps(String fixture) throws Exception {
+        MP4Reader reader = new MP4Reader(new File("target/test-classes/fixtures/" + fixture));
+        try {
+            Integer video = null, audio = null;
+            while (video == null || audio == null) {
+                ITag tag = reader.readTag();
+                // packet type 0 is the decoder configuration
+                if (tag.getDataType() != IoConstants.TYPE_METADATA && tag.getBody().get(1) == 1) {
+                    if (tag.getDataType() == IoConstants.TYPE_VIDEO) {
+                        video = video == null ? tag.getTimestamp() : video;
+                    } else {
+                        audio = audio == null ? tag.getTimestamp() : audio;
+                    }
+                }
+            }
+            return List.of(video, audio);
         } finally {
             reader.close();
         }
