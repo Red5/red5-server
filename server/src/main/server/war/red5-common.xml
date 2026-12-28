@@ -79,20 +79,6 @@
             </bean>
         </property>
     </bean>
-    <!-- RTMPT codec factory -->
-
-    <bean id="rtmptCodecFactory" autowire="byType" class="org.red5.server.net.rtmpt.codec.RTMPTCodecFactory" init-method="init">
-
-        <property name="serializer">
-
-            <ref bean="serializer" />
-        </property>
-
-        <property name="deserializer">
-
-            <ref bean="deserializer" />
-        </property>
-    </bean>
     <!-- Remoting calls codec factory -->
 
     <bean id="remotingCodecFactory" autowire="byType" class="org.red5.server.net.remoting.codec.RemotingCodecFactory" init-method="init" />

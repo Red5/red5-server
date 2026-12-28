@@ -164,11 +164,6 @@ WARN
         <level value="INFO" />
     </logger>
 
-    <logger name="org.red5.server.net.servlet.RTMPTServlet" >
-
-        <level value="WARN" />
-    </logger>
-
     <logger name="org.red5.server.net.servlet" >
 
         <level value="WARN" />
@@ -217,11 +212,6 @@ WARN
     <logger name="org.red5.server.net.rtmp.status" >
 
         <level value="INFO" />
-    </logger>
-
-    <logger name="org.red5.server.net.rtmpt" >
-
-        <level value="WARN" />
     </logger>
 
     <logger name="org.red5.server.persistence" >

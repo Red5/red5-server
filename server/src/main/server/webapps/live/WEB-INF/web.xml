@@ -77,19 +77,4 @@
         <servlet-name>mediabunny</servlet-name>
         <url-pattern>/mb</url-pattern>
     </servlet-mapping>
-    <!-- XXX(paul) unused feature 
-    <servlet>
-        <servlet-name>rtmpt</servlet-name>
-        <servlet-class>org.red5.server.net.rtmpt.RTMPTServlet</servlet-class>
-        <load-on-startup>1</load-on-startup>
-    </servlet>
-    <servlet-mapping>
-        <servlet-name>rtmpt</servlet-name>
-        <url-pattern>/fcs/*</url-pattern>
-        <url-pattern>/open/*</url-pattern>
-        <url-pattern>/close/*</url-pattern>
-        <url-pattern>/send/*</url-pattern>
-        <url-pattern>/idle/*</url-pattern>
-    </servlet-mapping>
-    -->
 </web-app>
