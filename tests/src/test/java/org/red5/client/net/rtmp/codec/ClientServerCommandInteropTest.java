@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.lang.ref.Reference;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Date;
@@ -63,9 +64,12 @@ public class ClientServerCommandInteropTest {
      * encoding.
      */
     private static IRTMPEvent roundTrip(Encoding encoding, byte dataType, Notify command, String expectedPrefix) {
-        Red5.setConnectionLocal(connection(encoding));
+        // Red5 refers to it weakly, so it has to be held until the command is encoded
+        RTMPMinaConnection conn = connection(encoding);
+        Red5.setConnectionLocal(conn);
         IoBuffer out = IoBuffer.allocate(256).setAutoExpand(true);
         new RTMPClientProtocolEncoder().encodeCommand(out, command);
+        Reference.reachabilityFence(conn);
         out.flip();
         byte[] bytes = new byte[out.remaining()];
         out.duplicate().get(bytes);
