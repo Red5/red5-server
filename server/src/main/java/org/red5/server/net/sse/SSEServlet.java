@@ -209,7 +209,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         }
         if (!isAuthorized(scope, handler -> handler.sseSubscribe(req, scope))) {
             log.info("SSE subscription to {} refused for {}", scope.getName(), req.getRemoteAddr());
-            resp.sendError(HttpServletResponse.SC_FORBIDDEN, "Not authorized");
+            refuse(resp, HttpServletResponse.SC_FORBIDDEN, "Not authorized");
             return;
         }
         // Generate an unguessable connection ID, since it addresses the connection
@@ -217,22 +217,17 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         // lets the async listener find the connection to clean up
         req.setAttribute("sse.connectionId", connectionId);
         String principalName = req.getUserPrincipal() != null ? req.getUserPrincipal().getName() : null;
-        SSEConnection sseConnection = null;
-        // the manager is shared by all SSE servlets; count and add in one step, so simultaneous requests cannot pass a limit together
-        synchronized (sseManager) {
-            if (hasCapacity(scope, req.getRemoteAddr(), principalName)) {
-                // Start async processing
-                AsyncContext asyncContext = req.startAsync();
-                asyncContext.setTimeout(0); // No timeout, managed by SSEManager
-                asyncContext.addListener(this);
-                // Create SSE connection
-                sseConnection = new SSEConnection(connectionId, asyncContext, resp, scope, req.getRemoteAddr(), principalName);
-                // Add to manager
-                sseManager.addConnection(sseConnection);
-            }
-        }
+        String remoteAddress = req.getRemoteAddr();
+        // the manager is shared by all SSE servlets
+        SSEConnection sseConnection = sseManager.addConnectionIf(() -> hasCapacity(scope, remoteAddress, principalName), () -> {
+            // Start async processing
+            AsyncContext asyncContext = req.startAsync();
+            asyncContext.setTimeout(0); // No timeout, managed by SSEManager
+            asyncContext.addListener(this);
+            return new SSEConnection(connectionId, asyncContext, resp, scope, remoteAddress, principalName);
+        });
         if (sseConnection == null) {
-            resp.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Too many connections");
+            refuse(resp, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Too many connections");
             return;
         }
         // Send initial connection confirmation
@@ -241,36 +236,38 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     }
 
     /**
-     * Returns whether another connection fits within the limits. Caller must hold the manager's monitor.
+     * Sends an error response. A client that is already gone needs none.
+     */
+    private static void refuse(HttpServletResponse resp, int status, String message) {
+        try {
+            resp.sendError(status, message);
+        } catch (IOException e) {
+            log.debug("Could not send status {}", status, e);
+        }
+    }
+
+    private long countConnections(Predicate<SSEConnection> filter) {
+        return sseManager.getAllConnections().stream().filter(filter).count();
+    }
+
+    /**
+     * Returns whether another connection fits within the limits. Only called by the manager while it holds its lock.
      */
     private boolean hasCapacity(IScope scope, String remoteAddress, String principalName) {
         if (sseManager.getConnectionCount() >= maxConnections) {
             log.warn("SSE connection limit of {} reached, refusing {}", maxConnections, remoteAddress);
             return false;
         }
-        int inApplication = 0, fromAddress = 0, ofPrincipal = 0;
-        for (SSEConnection connection : sseManager.getAllConnections()) {
-            boolean sameApplication = scope.equals(connection.getScope());
-            if (sameApplication) {
-                inApplication++;
-            }
-            if (remoteAddress != null && remoteAddress.equals(connection.getRemoteAddress())) {
-                fromAddress++;
-            }
-            // user names are only unique within an application
-            if (sameApplication && principalName != null && principalName.equals(connection.getPrincipalName())) {
-                ofPrincipal++;
-            }
-        }
-        if (maxConnectionsPerApplication > 0 && inApplication >= maxConnectionsPerApplication) {
+        if (maxConnectionsPerApplication > 0 && countConnections(c -> scope.equals(c.getScope())) >= maxConnectionsPerApplication) {
             log.warn("SSE connection limit of {} for application {} reached, refusing {}", maxConnectionsPerApplication, scope.getName(), remoteAddress);
             return false;
         }
-        if (maxConnectionsPerAddress > 0 && fromAddress >= maxConnectionsPerAddress) {
+        if (maxConnectionsPerAddress > 0 && remoteAddress != null && countConnections(c -> remoteAddress.equals(c.getRemoteAddress())) >= maxConnectionsPerAddress) {
             log.warn("SSE connection limit of {} per address reached, refusing {}", maxConnectionsPerAddress, remoteAddress);
             return false;
         }
-        if (maxConnectionsPerPrincipal > 0 && ofPrincipal >= maxConnectionsPerPrincipal) {
+        // user names are only unique within an application
+        if (maxConnectionsPerPrincipal > 0 && principalName != null && countConnections(c -> scope.equals(c.getScope()) && principalName.equals(c.getPrincipalName())) >= maxConnectionsPerPrincipal) {
             log.warn("SSE connection limit of {} per user reached, refusing {}", maxConnectionsPerPrincipal, remoteAddress);
             return false;
         }

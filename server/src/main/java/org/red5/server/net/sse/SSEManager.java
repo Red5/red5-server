@@ -14,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import org.red5.server.api.scope.IScope;
 import org.slf4j.Logger;
@@ -124,6 +126,23 @@ public class SSEManager implements InitializingBean, DisposableBean {
      */
     public SSEConnection getConnection(String connectionId) {
         return connections.get(connectionId);
+    }
+
+    /**
+     * Creates and adds a connection if there is room for it. Checking and adding are one step, so simultaneous requests cannot pass a
+     * limit together.
+     *
+     * @param hasCapacity whether another connection fits
+     * @param factory creates the connection, only called when it fits
+     * @return the added connection, or null if there is no room
+     */
+    public synchronized SSEConnection addConnectionIf(BooleanSupplier hasCapacity, Supplier<SSEConnection> factory) {
+        if (!hasCapacity.getAsBoolean()) {
+            return null;
+        }
+        SSEConnection connection = factory.get();
+        addConnection(connection);
+        return connection;
     }
 
     /**
