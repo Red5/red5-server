@@ -179,7 +179,12 @@ public class BroadcastNameHandshakeTest {
         ServerEndpointConfig sec = container.findMapping(MAPPING).getConfig();
         WsPerSessionServerEndpointConfig perSession = new WsPerSessionServerEndpointConfig(sec);
         sec.getConfigurator().modifyHandshake(perSession, ApplicationBindingTest.request(path), ApplicationBindingTest.response());
-        return (WebSocketScope) perSession.getUserProperties().get(WSConstants.WS_SCOPE);
+        WebSocketScope wsScope = (WebSocketScope) perSession.getUserProperties().get(WSConstants.WS_SCOPE);
+        if (wsScope instanceof PendingWebSocketScope) {
+            // the upgrade handler does this once the application has admitted the connection
+            wsScope = configurator().openScope(plugin.getManager(appScope), appScope, path);
+        }
+        return wsScope;
     }
 
 }

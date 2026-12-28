@@ -67,7 +67,7 @@ public class WebSocketConnection extends AttributeStore implements Comparable<We
     private final WsSession wsSession;
 
     // reference to the scope for manager access
-    private final WebSocketScope scope;
+    private volatile WebSocketScope scope;
 
     // unique identifier for the session
     private final String wsSessionId;
@@ -403,6 +403,22 @@ public class WebSocketConnection extends AttributeStore implements Comparable<We
      */
     public WebSocketScope getScope() {
         return scope;
+    }
+
+    /**
+     * Moves a connection that is still opening to the websocket scope that will serve it. While the application decides about a connection
+     * whose room does not exist yet, the connection has a stand-in scope with the requested path; the upgrade handler calls this once the
+     * room has been created. Not for use on open connections, which are registered with their scope.
+     *
+     * @param scope websocket scope serving this connection
+     */
+    public void setScope(WebSocketScope scope) {
+        // keep a path the application has set itself
+        if (path != null && path.equals(this.scope.getPath())) {
+            path = scope.getPath();
+        }
+        this.scope = scope;
+        wsSession.getUserProperties().put(WSConstants.WS_SCOPE, scope);
     }
 
     /**

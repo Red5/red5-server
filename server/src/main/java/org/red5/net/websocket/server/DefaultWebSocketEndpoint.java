@@ -94,7 +94,10 @@ public class DefaultWebSocketEndpoint extends Endpoint {
             // ensure we grab the scope from the session if its null
             conn = (WebSocketConnection) userProps.get(WSConstants.WS_CONNECTION);
             // if we don't get it from the session, try the scope lookup
-            if (conn == null) {
+            if (conn == null && scope == null) {
+                // refused during the handshake because its path has no scope, so there is nothing to clean up
+                log.debug("Closed session {} never had a connection", sessionId);
+            } else if (conn == null) {
                 log.warn("Connection for id: {} was not found in the session onClose", sessionId);
                 conn = scope.getConnectionBySessionId(sessionId);
                 if (conn == null) {

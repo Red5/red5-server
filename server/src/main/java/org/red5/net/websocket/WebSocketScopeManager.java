@@ -7,6 +7,9 @@
 
 package org.red5.net.websocket;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -21,6 +24,8 @@ import org.red5.net.websocket.listener.IWebSocketScopeListener;
 import org.red5.net.websocket.model.WebSocketEvent;
 import org.red5.server.api.IContext;
 import org.red5.server.api.scope.IScope;
+import org.red5.server.api.scope.ScopeType;
+import org.red5.server.scope.Scope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,6 +61,12 @@ public class WebSocketScopeManager {
 
     // currently active rooms
     private CopyOnWriteArraySet<String> activeRooms = new CopyOnWriteArraySet<>();
+
+    // paths of the connections that are opening, guarded by itself; they are not in a scope yet
+    private final List<String> opening = new ArrayList<>();
+
+    // how long a room must have been empty before it is removed to make space for another
+    private static final long ROOM_RECLAIM_IDLE_MS = 30000L;
 
     // whether or not to copy listeners from parent to child on create
     /** Whether scope listeners are copied from a parent WebSocket scope to a newly created child scope. */
@@ -227,6 +238,103 @@ public class WebSocketScopeManager {
         WebSocketScope wsScope = scopes.remove(webSocketScope.getPath());
         if (wsScope != null) {
             notifyListeners(WebSocketEvent.SCOPE_REMOVED, wsScope, null);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Reserves a place for a connection that is opening, which counts towards the limit until {@link #endOpen(String)}. Each successful
+     * call must be followed by one call of that method, whether or not the connection opens.
+     *
+     * @param path path the connection asked for
+     * @param maxConnections most open and opening connections in the application, or 0 for no limit
+     * @return true if the connection may open, false if the application is full
+     */
+    public boolean beginOpen(String path, int maxConnections) {
+        synchronized (opening) {
+            if (maxConnections > 0) {
+                long open = opening.size();
+                for (WebSocketScope wsScope : scopes.values()) {
+                    open += wsScope.getConns().size();
+                }
+                if (open >= maxConnections) {
+                    return false;
+                }
+            }
+            opening.add(path);
+            return true;
+        }
+    }
+
+    /**
+     * Releases the place reserved by {@link #beginOpen(String, int)}, once the connection is in its scope or has failed to open.
+     *
+     * @param path path given to beginOpen
+     */
+    public void endOpen(String path) {
+        synchronized (opening) {
+            opening.remove(path);
+        }
+    }
+
+    /**
+     * Returns whether the application has space for more rooms, removing websocket rooms that have been empty for a while if it has not.
+     *
+     * @param maxRooms most rooms in the application, or 0 for no limit
+     * @param needed number of rooms to be created
+     * @return true if the rooms may be created
+     */
+    public boolean hasRoomSpace(int maxRooms, int needed) {
+        if (maxRooms <= 0 || countRooms(appScope) + needed <= maxRooms) {
+            return true;
+        }
+        // deepest first, a room is only removable once it has no rooms of its own
+        List<WebSocketScope> candidates = new ArrayList<>(scopes.values());
+        candidates.sort(Comparator.comparingInt((WebSocketScope wsScope) -> wsScope.getPath().length()).reversed());
+        for (WebSocketScope wsScope : candidates) {
+            removeEmptyRoom(wsScope.getScope(), ROOM_RECLAIM_IDLE_MS);
+        }
+        return countRooms(appScope) + needed <= maxRooms;
+    }
+
+    private static int countRooms(IScope parent) {
+        int count = 0;
+        for (String name : parent.getBasicScopeNames(ScopeType.ROOM)) {
+            count++;
+            if (parent.getBasicScope(ScopeType.ROOM, name) instanceof IScope room) {
+                count += countRooms(room);
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Removes a room and its websocket scope if nothing uses it: no websocket or other connection, stream or child room, and no websocket
+     * connection opening on it.
+     *
+     * @param scope scope of the room
+     * @param minimumIdleMillis how long the room must have been empty
+     * @return true if removed
+     */
+    public boolean removeEmptyRoom(IScope scope, long minimumIdleMillis) {
+        if (scope instanceof Scope room && room.getType() == ScopeType.ROOM) {
+            // a room inside the path of another one may have no websocket scope of its own
+            WebSocketScope wsScope = (WebSocketScope) room.getAttribute(WSConstants.WS_SCOPE);
+            synchronized (opening) {
+                if (wsScope != null && (!wsScope.getConns().isEmpty() || opening.contains(wsScope.getPath()))) {
+                    return false;
+                }
+                if (!room.removeIfIdle(System.currentTimeMillis(), minimumIdleMillis)) {
+                    return false;
+                }
+                if (wsScope != null) {
+                    scopes.remove(wsScope.getPath(), wsScope);
+                }
+            }
+            if (wsScope != null) {
+                notifyListeners(WebSocketEvent.SCOPE_REMOVED, wsScope, null);
+            }
             return true;
         }
         return false;

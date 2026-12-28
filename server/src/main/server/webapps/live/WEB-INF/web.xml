@@ -23,6 +23,17 @@
         <param-value>false</param-value>
     </context-param>
     -->
+    <!-- WebSocket limits for this application, both unlimited by default. Connections above webSocketMaxConnections are closed, and
+         a connection that needs a new room is closed once the application has webSocketMaxRooms rooms.
+    <context-param>
+        <param-name>webSocketMaxConnections</param-name>
+        <param-value>5000</param-value>
+    </context-param>
+    <context-param>
+        <param-name>webSocketMaxRooms</param-name>
+        <param-value>500</param-value>
+    </context-param>
+    -->
     <!-- Server-Sent Events Servlet -->
     <!--
     <servlet>

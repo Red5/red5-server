@@ -1,6 +1,7 @@
 package org.red5.net.websocket.server;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +20,8 @@ import org.red5.net.websocket.WSConstants;
 import org.red5.net.websocket.WebSocketConnection;
 import org.red5.net.websocket.WebSocketScope;
 import org.red5.net.websocket.WebSocketScopeManager;
+import org.red5.server.api.scope.IBasicScope;
+import org.red5.server.api.scope.IScope;
 import org.red5.server.api.websocket.IWebSocketAwareHandler;
 import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
@@ -46,6 +49,9 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
     private final boolean isTrace = log.isTraceEnabled(), isDebug = log.isDebugEnabled();
 
     private static final StringManager sm = StringManager.getManager(WsHttpUpgradeHandler.class);
+
+    // how long a refused client gets to answer the close message before its socket is closed
+    static long refusedCloseTimeout = Long.getLong(Constants.SESSION_CLOSE_TIMEOUT_PROPERTY, 5000L);
 
     private final ClassLoader applicationClassLoader;
 
@@ -83,6 +89,9 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
     private long lastTimeoutCheck = System.currentTimeMillis();
 
     private long lastReadBytes, lastWrittenBytes;
+
+    // when the connection was refused, or 0 if it was not
+    private volatile long refusedTime;
 
     private transient WebSocketScopeManager manager;
 
@@ -172,69 +181,32 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
                 wsFrame = new WsFrameServer(socketWrapper, upgradeInfo, wsSession, transformation, applicationClassLoader);
                 // WsFrame adds the necessary final transformations. Copy the completed transformation chain to the remote end point.
                 wsRemoteEndpointServer.setTransformation(wsFrame.getTransformation());
-                // create a ws connection instance
-                conn = new WebSocketConnection(scope, wsSession);
-                // set ip and port
-                conn.setAttribute(WSConstants.WS_HEADER_REMOTE_IP, socketWrapper.getRemoteAddr());
-                conn.setAttribute(WSConstants.WS_HEADER_REMOTE_PORT, socketWrapper.getRemotePort());
-                // add the request headers
-                conn.setHeaders(handshakeRequest.getHeaders());
-                if (scope == null) {
-                    log.warn("No websocket scope for {}, rejecting connection", handshakeRequest.getRequestURI());
+                if (scope == null || manager == null) {
+                    log.warn("No websocket scope for {}, rejecting connection", handshakeRequest.getRequestURI().getPath());
                     reject(CloseCodes.CANNOT_ACCEPT, "No such scope");
                     return;
                 }
-                // let the application decide before the connection joins any application state
-                IWebSocketAwareHandler handler = (IWebSocketAwareHandler) ScopeUtils.getScopeService(scope.getScope(), IWebSocketAwareHandler.class);
-                if (handler != null) {
-                    boolean admitted;
-                    try {
-                        admitted = handler.appConnect(conn, new Object[] { handshakeRequest.getParameterMap() });
-                    } catch (RuntimeException e) {
-                        log.warn("appConnect failed for {}, rejecting", wsSession.getId(), e);
-                        admitted = false;
-                    }
-                    if (!admitted) {
-                        log.info("WebSocket connection {} to {} rejected by the application", wsSession.getId(), scope.getPath());
-                        reject(CloseCodes.VIOLATED_POLICY, "Connection rejected");
-                        return;
-                    }
-                    conn.setAttribute(WSConstants.WS_APP_CONNECTED, Boolean.TRUE);
+                // the path asked for, which is where the connection counts until it is in its scope
+                String requestedPath = scope.getPath();
+                DefaultServerEndpointConfigurator limits = endpointConfig.getConfigurator() instanceof DefaultServerEndpointConfigurator configurator ? configurator : null;
+                if (!manager.beginOpen(requestedPath, limits != null ? limits.getMaxConnections() : 0)) {
+                    log.warn("WebSocket connection limit of {} reached for {}, rejecting", limits.getMaxConnections(), manager.getApplication().getName());
+                    reject(CloseCodes.TRY_AGAIN_LATER, "Too many connections");
+                    return;
                 }
-                // add the connection to the user props
-                endpointConfig.getUserProperties().put(WSConstants.WS_CONNECTION, conn);
-                // must be added to the session as well since the session ctor copies from the endpoint and doesnt update
-                wsSession.getUserProperties().put(WSConstants.WS_CONNECTION, conn);
-                // get the endpoint path to use in registration since we're a server
-                String path = ((ServerEndpointConfig) endpointConfig).getPath();
-                boolean registered = false, added = false;
+                // rooms created for this connection, outermost first
+                List<IScope> createdRooms = new ArrayList<>();
+                boolean opened = false;
                 try {
-                    // set connected flag
-                    conn.setConnected();
-                    // fire endpoint handler
-                    ep.onOpen(wsSession, endpointConfig);
-                    webSocketContainer.registerSession(path, wsSession);
-                    registered = true;
-                    // add the connection to the manager
-                    manager.addConnection(conn);
-                    added = true;
-                } catch (RuntimeException e) {
-                    log.warn("WebSocket connection {} failed to open, rolling back", wsSession.getId(), e);
-                    if (added) {
-                        manager.removeConnection(conn);
-                    }
-                    if (registered) {
-                        webSocketContainer.unregisterSession(path, wsSession);
-                    }
-                    if (handler != null) {
-                        try {
-                            handler.appDisconnect(conn);
-                        } catch (RuntimeException de) {
-                            log.debug("appDisconnect failed during rollback", de);
+                    opened = open(limits, createdRooms);
+                } finally {
+                    manager.endOpen(requestedPath);
+                    if (!opened) {
+                        // innermost first; a room that something else has started to use stays
+                        for (int i = createdRooms.size() - 1; i >= 0; i--) {
+                            manager.removeEmptyRoom(createdRooms.get(i), 0L);
                         }
-                        conn.removeAttribute(WSConstants.WS_APP_CONNECTED);
                     }
-                    conn.close(CloseCodes.UNEXPECTED_CONDITION, "Open failed");
                 }
             } catch (DeploymentException e) {
                 throw new IllegalArgumentException(e);
@@ -246,7 +218,144 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
         }
     }
 
+    /**
+     * Asks the application to admit the connection, then creates the rooms it needs and joins it to its scope. Whatever was done is undone
+     * when the connection is refused or fails to open, except for the created rooms, which the caller removes.
+     *
+     * @return true if the connection is open
+     */
+    private boolean open(DefaultServerEndpointConfigurator limits, List<IScope> createdRooms) throws DeploymentException {
+        // create a ws connection instance
+        conn = new WebSocketConnection(scope, wsSession);
+        // set ip and port
+        conn.setAttribute(WSConstants.WS_HEADER_REMOTE_IP, socketWrapper.getRemoteAddr());
+        conn.setAttribute(WSConstants.WS_HEADER_REMOTE_PORT, socketWrapper.getRemotePort());
+        // add the request headers
+        conn.setHeaders(handshakeRequest.getHeaders());
+        // let the application decide before the connection joins or creates any application state
+        IWebSocketAwareHandler handler = (IWebSocketAwareHandler) ScopeUtils.getScopeService(scope.getScope(), IWebSocketAwareHandler.class);
+        if (handler != null) {
+            boolean admitted;
+            try {
+                admitted = handler.appConnect(conn, new Object[] { handshakeRequest.getParameterMap() });
+            } catch (RuntimeException e) {
+                log.warn("appConnect failed for {}, rejecting", wsSession.getId(), e);
+                admitted = false;
+            }
+            if (!admitted) {
+                log.info("WebSocket connection {} to {} rejected by the application", wsSession.getId(), scope.getPath());
+                reject(CloseCodes.VIOLATED_POLICY, "Connection rejected");
+                return false;
+            }
+            conn.setAttribute(WSConstants.WS_APP_CONNECTED, Boolean.TRUE);
+        }
+        // get the endpoint path to use in registration since we're a server
+        String path = endpointConfig.getPath();
+        boolean registered = false, added = false;
+        try {
+            if (scope instanceof PendingWebSocketScope pending && !createRooms(limits, pending, createdRooms)) {
+                log.warn("Room limit of {} reached for {}, rejecting connection {}", limits.getMaxRooms(), manager.getApplication().getName(), wsSession.getId());
+                rollback(handler, CloseCodes.TRY_AGAIN_LATER, "Too many rooms");
+                return false;
+            }
+            // add the connection to the user props
+            endpointConfig.getUserProperties().put(WSConstants.WS_CONNECTION, conn);
+            // must be added to the session as well since the session ctor copies from the endpoint and doesnt update
+            wsSession.getUserProperties().put(WSConstants.WS_CONNECTION, conn);
+            // set connected flag
+            conn.setConnected();
+            // fire endpoint handler
+            ep.onOpen(wsSession, endpointConfig);
+            webSocketContainer.registerSession(path, wsSession);
+            registered = true;
+            // add the connection to the manager
+            manager.addConnection(conn);
+            added = true;
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("WebSocket connection {} failed to open, rolling back", wsSession.getId(), e);
+            // a listener may have thrown after the connection was added to its scope
+            if (added || scope.getConns().contains(conn)) {
+                manager.removeConnection(conn);
+            }
+            if (registered) {
+                webSocketContainer.unregisterSession(path, wsSession);
+            }
+            rollback(handler, CloseCodes.UNEXPECTED_CONDITION, "Open failed");
+            return false;
+        }
+    }
+
+    /**
+     * Creates the missing rooms of an admitted connection and moves the connection to the resulting websocket scope.
+     *
+     * @return false if the application has no space for more rooms
+     */
+    private boolean createRooms(DefaultServerEndpointConfigurator limits, PendingWebSocketScope pending, List<IScope> createdRooms) {
+        IScope appScope = manager.getApplication();
+        String[] names = pending.getPath().split("/");
+        // one connection creates rooms at a time, so the limit holds and each room is known to one creator
+        synchronized (manager) {
+            int missing = 0;
+            IScope parent = appScope;
+            for (int i = 2; i < names.length; i++) {
+                IBasicScope child = parent != null ? parent.getBasicScope(names[i]) : null;
+                if (child != null && !(child instanceof IScope)) {
+                    // a stream took the name meanwhile, its parent serves the connection
+                    break;
+                }
+                parent = (IScope) child;
+                if (parent == null) {
+                    missing++;
+                }
+            }
+            if (missing > 0 && !manager.hasRoomSpace(limits.getMaxRooms(), missing)) {
+                return false;
+            }
+            int existing = names.length - 2 - missing;
+            try {
+                WebSocketScope opened = limits.openScope(manager, appScope, pending.getPath());
+                if (opened == null) {
+                    throw new IllegalStateException("No websocket scope for " + pending.getPath());
+                }
+                // listeners the application added while deciding, besides the application's own
+                pending.getListeners().forEach(opened::addListener);
+                conn.setScope(opened);
+                endpointConfig.getUserProperties().put(WSConstants.WS_SCOPE, opened);
+                scope = opened;
+            } finally {
+                if (missing > 0) {
+                    IBasicScope room = appScope;
+                    for (int i = 2; i < names.length && room instanceof IScope current; i++) {
+                        room = current.getBasicScope(names[i]);
+                        if (room instanceof IScope created && i - 2 >= existing) {
+                            createdRooms.add(created);
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private void rollback(IWebSocketAwareHandler handler, CloseCodes code, String reason) {
+        if (handler != null) {
+            try {
+                handler.appDisconnect(conn);
+            } catch (RuntimeException e) {
+                log.debug("appDisconnect failed during rollback", e);
+            }
+            conn.removeAttribute(WSConstants.WS_APP_CONNECTED);
+        }
+        if (conn.isConnected()) {
+            conn.close(code, reason);
+        } else {
+            reject(code, reason);
+        }
+    }
+
     private void reject(CloseCodes code, String reason) {
+        refusedTime = System.currentTimeMillis();
         try {
             wsSession.close(new CloseReason(code, reason));
         } catch (IOException e) {
@@ -387,6 +496,15 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
                     log.debug("timeoutAsync: dropping closed ws session ref");
                 }
                 wsSession = null;
+                return;
+            }
+            if (refusedTime > 0) {
+                // the session was never registered, so nothing else closes the socket of a client that ignores the close message
+                if (now < 0 || now - refusedTime > refusedCloseTimeout) {
+                    log.debug("Closing socket of refused session: {}", wsSession.getId());
+                    wsSession = null;
+                    socketWrapper.close();
+                }
                 return;
             }
             try {
