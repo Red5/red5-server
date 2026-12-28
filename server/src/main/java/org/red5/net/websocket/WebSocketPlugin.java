@@ -71,6 +71,10 @@ import org.springframework.web.context.WebApplicationContext;
  * <li><code>allowMissingOrigin</code> - <code>true</code>, the default, to accept a handshake without an Origin header. Browsers always
  * send one, so such a handshake comes from a non-browser client and cannot carry a visitor's credentials across sites.</li>
  * </ul>
+ * Limits: the context-params <code>webSocketMaxConnections</code> and <code>webSocketMaxRooms</code> cap the open connections and the rooms
+ * of a web application. Both are unlimited by default; the red5.websocket.max_connections and red5.websocket.max_rooms system properties
+ * set another default for every application.
+ * <p>
  * A handshake is same-origin when the Origin's host equals the request's <code>X-Forwarded-Host</code> header, or its <code>Host</code>
  * header when there is none, and the Origin's port equals the port given there, or the default port of the Origin's scheme when none is
  * given. A reverse proxy must therefore pass the original host on. The HTTP principal, session and cookies of the upgrade request are
@@ -528,6 +532,18 @@ public class WebSocketPlugin extends Red5Plugin {
         return value;
     }
 
+    private static int limitSetting(ServletContext servletContext, String name, int defaultValue) {
+        String value = contextSetting(servletContext, name);
+        if (value != null) {
+            try {
+                return Integer.parseInt(value.trim());
+            } catch (NumberFormatException e) {
+                log.warn("Ignoring {} of {}, not a number: {}", name, servletContext.getContextPath(), value);
+            }
+        }
+        return defaultValue;
+    }
+
     /**
      * Returns the server-wide default for Origin checking.
      *
@@ -658,6 +674,8 @@ public class WebSocketPlugin extends Red5Plugin {
             if (allowMissingOriginSetting != null) {
                 endpointConfigurator.setAllowMissingOrigin(Boolean.parseBoolean(allowMissingOriginSetting.trim()));
             }
+            endpointConfigurator.setMaxConnections(limitSetting(servletContext, "webSocketMaxConnections", endpointConfigurator.getMaxConnections()));
+            endpointConfigurator.setMaxRooms(limitSetting(servletContext, "webSocketMaxRooms", endpointConfigurator.getMaxRooms()));
             if (!endpointConfigurator.isCrossOriginPolicy()) {
                 log.warn("WebSocket Origin checking is disabled for {}; browsers on any site can open authenticated connections, remove crossOriginPolicy=false or list trusted origins in allowedOrigins instead", path);
             } else if (Arrays.asList(endpointConfigurator.getAllowedOrigins()).contains("*")) {

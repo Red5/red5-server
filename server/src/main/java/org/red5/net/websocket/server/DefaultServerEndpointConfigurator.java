@@ -27,7 +27,6 @@ import org.red5.net.websocket.listener.IWebSocketDataListener;
 import org.red5.server.api.scope.IBasicScope;
 import org.red5.server.api.scope.IScope;
 import org.red5.server.plugin.PluginRegistry;
-import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -83,6 +82,12 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
 
     // Whether a handshake without an Origin header is accepted while checking is on (defaults to the plugin's setting)
     private boolean allowMissingOrigin = WebSocketPlugin.isAllowMissingOrigin();
+
+    // Most connections open at once in this web application, 0 for no limit
+    private int maxConnections = Integer.getInteger("red5.websocket.max_connections", 0);
+
+    // Most rooms in this web application beyond which handshakes create no more, 0 for no limit
+    private int maxRooms = Integer.getInteger("red5.websocket.max_rooms", 0);
 
     // holds handshake modification implementations
     private CopyOnWriteArraySet<HandshakeModifier> handshakeModifiers = new CopyOnWriteArraySet<>();
@@ -336,65 +341,9 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
             if (scope == null && !isValidRoomPath(path)) {
                 log.warn("Refusing to create websocket room scopes for invalid path: {}", path);
             } else if (scope == null) {
-                // split up the path into usable scope names
-                String[] paths = path.split("\\/");
-                // parent scope is the bound application scope
-                IScope parentScope = appScope;
-                // room scope
-                IScope roomScope = null;
-                // create child scopes
-                log.debug("Creating child websocket scope of {} for path: {} split: {}", appScope, path, Arrays.toString(paths));
-                for (int i = 2; i < paths.length; i++) {
-                    // child names are shared by all scope types, so a name held by a child that is not a scope, such as the broadcast
-                    // scope of a published stream, cannot also name a room; the connection is served by the deepest scope that exists,
-                    // which is the scope that holds that stream
-                    IBasicScope existing = parentScope.getBasicScope(paths[i]);
-                    if (existing != null && !(existing instanceof IScope)) {
-                        log.debug("Name {} in {} is held by {}, using {} for path: {}", paths[i], parentScope, existing.getType(), parentScope, path);
-                        break;
-                    }
-                    // start with the first room and proceed from there
-                    roomScope = ScopeUtils.resolveScope(parentScope, paths[i]);
-                    // if the room scope doesnt already exist create it
-                    if (roomScope == null) {
-                        if (parentScope.hasChildScope(paths[i])) {
-                            // child names are shared by all scope types, so a name held by a child that is not a scope, such as the
-                            // broadcast scope of a published stream, cannot also name a room; the connection is served by the deepest
-                            // scope that exists, which is the scope that holds that stream
-                            log.debug("Name {} in {} is taken by a non-room child, using {} for path: {}", paths[i], parentScope, parentScope, path);
-                            break;
-                        }
-                        if (parentScope.createChildScope(paths[i])) {
-                            roomScope = ScopeUtils.resolveScope(parentScope, paths[i]);
-                        }
-                    }
-                    log.debug("Parent scope: {} room scope: {}", parentScope, roomScope);
-                    if (roomScope != null) {
-                        parentScope = roomScope;
-                    }
-                }
-                // create and add the websocket scope for the deepest scope reached, which is the app scope when no room applies
-                IScope scopeToUse = parentScope;
-                if (scopeToUse != null) {
-                    manager.makeScope(scopeToUse);
-                    // get the new ws scope, which is registered under the context path of the scope it serves and so differs from the
-                    // request path when the path ended at a stream name instead of a room
-                    scope = manager.getScope(scopeToUse.getContextPath());
-                    // copy the listeners from the app websocket scope if available
-                    if (appScope.hasAttribute(WSConstants.WS_SCOPE)) {
-                        WebSocketScope appWsScope = (WebSocketScope) appScope.getAttribute(WSConstants.WS_SCOPE);
-                        // a scope already is the app websocket scope when the path ended at a stream name directly under the app
-                        if (appWsScope != null && scope != null && scope != appWsScope) {
-                            Set<IWebSocketDataListener> listeners = appWsScope.getListeners();
-                            for (IWebSocketDataListener listener : listeners) {
-                                log.debug("Adding listener: {}", listener);
-                                scope.addListener(listener);
-                            }
-                        }
-                    }
-                } else {
-                    log.warn("Cannot create websocket scope - no valid scope available for path: {}", path);
-                }
+                // rooms are only created once the application admits the connection, see WsHttpUpgradeHandler.init
+                IScope existing = findMissingRoomParent(appScope, path);
+                scope = existing != null ? new PendingWebSocketScope(existing, path, applicationWebSocketScope(appScope)) : openScope(manager, appScope, path);
             }
             // add the websocket scope to the user props if available
             if (scope != null) {
@@ -412,6 +361,83 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
             log.warn("No websocket manager found for application scope: {} path: {}", appScope, path);
         }
         super.modifyHandshake(sec, request, response);
+    }
+
+    private static WebSocketScope applicationWebSocketScope(IScope appScope) {
+        return appScope.hasAttribute(WSConstants.WS_SCOPE) ? (WebSocketScope) appScope.getAttribute(WSConstants.WS_SCOPE) : null;
+    }
+
+    /**
+     * Returns the deepest scope that exists on a path when a room below it has to be created to serve the path, without creating
+     * anything.
+     *
+     * @param appScope application scope
+     * @param path normalized request path
+     * @return parent of the first missing room, or null when existing scopes serve the path
+     */
+    private static IScope findMissingRoomParent(IScope appScope, String path) {
+        String[] paths = path.split("\\/");
+        IScope parentScope = appScope;
+        for (int i = 2; i < paths.length; i++) {
+            IBasicScope existing = parentScope.getBasicScope(paths[i]);
+            if (existing == null) {
+                return parentScope;
+            }
+            if (!(existing instanceof IScope)) {
+                // held by something else, such as a published stream, so the parent serves the path; see openScope
+                return null;
+            }
+            parentScope = (IScope) existing;
+        }
+        return null;
+    }
+
+    /**
+     * Creates the rooms of a path that do not exist yet and returns the websocket scope that serves the path. Only called for paths that
+     * need no new room or for connections the application has admitted.
+     *
+     * @param manager websocket scope manager of the application
+     * @param appScope application scope
+     * @param path normalized request path, already checked with {@link #isValidRoomPath(String)}
+     * @return websocket scope, or null if there is none
+     */
+    WebSocketScope openScope(WebSocketScopeManager manager, IScope appScope, String path) {
+        // split up the path into usable scope names
+        String[] paths = path.split("\\/");
+        // parent scope is the bound application scope
+        IScope parentScope = appScope;
+        log.debug("Opening websocket scope of {} for path: {} split: {}", appScope, path, Arrays.toString(paths));
+        for (int i = 2; i < paths.length; i++) {
+            // child names are shared by all scope types, so a name held by a child that is not a scope, such as the broadcast scope of a
+            // published stream, cannot also name a room; the connection is served by the deepest scope that exists, which is the scope
+            // that holds that stream
+            IBasicScope existing = parentScope.getBasicScope(paths[i]);
+            if (existing == null) {
+                // false when another handshake or a publisher took the name first, so look again either way
+                parentScope.createChildScope(paths[i]);
+                existing = parentScope.getBasicScope(paths[i]);
+            }
+            if (!(existing instanceof IScope)) {
+                log.debug("Name {} in {} is held by {}, using {} for path: {}", paths[i], parentScope, existing, parentScope, path);
+                break;
+            }
+            parentScope = (IScope) existing;
+        }
+        // create and add the websocket scope for the deepest scope reached, which is the app scope when no room applies
+        manager.makeScope(parentScope);
+        // get the new ws scope, which is registered under the context path of the scope it serves and so differs from the request path
+        // when the path ended at a stream name instead of a room
+        WebSocketScope scope = manager.getScope(parentScope.getContextPath());
+        // copy the listeners from the app websocket scope if available; a scope already is the app websocket scope when the path ended at
+        // a stream name directly under the app
+        WebSocketScope appWsScope = applicationWebSocketScope(appScope);
+        if (appWsScope != null && scope != null && scope != appWsScope) {
+            for (IWebSocketDataListener listener : appWsScope.getListeners()) {
+                log.debug("Adding listener: {}", listener);
+                scope.addListener(listener);
+            }
+        }
+        return scope;
     }
 
     /**
@@ -529,6 +555,47 @@ public class DefaultServerEndpointConfigurator extends ServerEndpointConfig.Conf
     public void setAllowedOrigins(String[] allowedOrigins) {
         this.allowedOrigins = allowedOrigins;
         log.debug("allowedOrigins: {}", Arrays.toString(allowedOrigins));
+    }
+
+    /**
+     * Returns the most websocket connections this web application accepts at once.
+     *
+     * @return limit or 0 for none
+     */
+    public int getMaxConnections() {
+        return maxConnections;
+    }
+
+    /**
+     * Sets the most websocket connections this web application accepts at once; further ones are closed with 1013 (try again later). Set
+     * from the <code>webSocketMaxConnections</code> context-param when present, otherwise from the red5.websocket.max_connections system
+     * property.
+     *
+     * @param maxConnections limit or 0 for none, the default
+     */
+    public void setMaxConnections(int maxConnections) {
+        this.maxConnections = maxConnections;
+    }
+
+    /**
+     * Returns the number of rooms beyond which handshakes create no more.
+     *
+     * @return limit or 0 for none
+     */
+    public int getMaxRooms() {
+        return maxRooms;
+    }
+
+    /**
+     * Sets the number of rooms in this web application, however they were created, beyond which a websocket handshake creates no more;
+     * the connection is closed with 1013 (try again later). Connections to existing rooms are not affected, and rooms that have been empty
+     * for a while are removed to make space. Set from the <code>webSocketMaxRooms</code> context-param when present, otherwise from the
+     * red5.websocket.max_rooms system property.
+     *
+     * @param maxRooms limit or 0 for none, the default
+     */
+    public void setMaxRooms(int maxRooms) {
+        this.maxRooms = maxRooms;
     }
 
     /**
