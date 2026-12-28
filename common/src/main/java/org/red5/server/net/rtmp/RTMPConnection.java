@@ -266,6 +266,11 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
     protected final AtomicBoolean receiveSuspended = new AtomicBoolean();
 
     /**
+     * Held while the suspended flag and the transport change together
+     */
+    private final Object receiveSuspendLock = new Object();
+
+    /**
      * Transaction identifier for remote commands.
      */
     protected AtomicInteger transactionId = new AtomicInteger(1);
@@ -1660,8 +1665,7 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
         // count the packet before queueing it, so the receiver loop never subtracts a packet that was not added yet
         int queuedPackets = receivedQueueSizeUpdater.incrementAndGet(this);
         long queuedBytes = receivedQueueBytesUpdater.addAndGet(this, packetSize(packet));
-        // the queue is unbounded, so an offer always succeeds
-        receivedPacketQueue.offer(packet);
+        receivedPacketQueue.add(packet);
         if ((receivedQueueMaxBytes > 0 && queuedBytes > receivedQueueMaxBytes) || (receivedQueueMaxPackets > 0 && queuedPackets > receivedQueueMaxPackets)) {
             log.warn("Received queue for {} holds {} packets and {} bytes, above the limit of {} packets or {} bytes, closing", sessionId, queuedPackets, queuedBytes, receivedQueueMaxPackets, receivedQueueMaxBytes);
             close();
@@ -1733,7 +1737,7 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
      * the resume that should undo it.
      */
     private void suspendReceiveIfHigh() {
-        synchronized (receiveSuspended) {
+        synchronized (receiveSuspendLock) {
             if (isReceivedQueueHigh() && receiveSuspended.compareAndSet(false, true)) {
                 log.debug("Received queue for {} holds {} packets and {} bytes, suspending reads", sessionId, receivedQueueSize, receivedQueueBytes);
                 suspendReceive();
@@ -1744,7 +1748,7 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
     }
 
     private void resumeReceiveIfLow() {
-        synchronized (receiveSuspended) {
+        synchronized (receiveSuspendLock) {
             if (isReceivedQueueLow() && receiveSuspended.compareAndSet(true, false)) {
                 log.debug("Received queue for {} drained to {} packets and {} bytes, resuming reads", sessionId, receivedQueueSize, receivedQueueBytes);
                 resumeReceive();
