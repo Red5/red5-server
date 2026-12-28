@@ -107,7 +107,7 @@
         <bc.version>1.87</bc.version>
         <mina.version>2.2.10</mina.version>
         <spring.version>7.0.11</spring.version>
-        <tomcat.version>11.0.29</tomcat.version>
+        <tomcat.version>11.0.30</tomcat.version>
         <junit.version>4.13.2</junit.version>
         <isoparser.version>1.9.59</isoparser.version>
         <caffeine.version>3.2.4</caffeine.version>
