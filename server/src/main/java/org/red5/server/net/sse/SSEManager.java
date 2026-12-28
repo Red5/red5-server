@@ -38,6 +38,10 @@ public class SSEManager implements InitializingBean, DisposableBean {
 
     private long connectionTimeoutMs = 300000; // 5 minutes default
 
+    private long idleTimeoutMs; // disabled by default
+
+    private long maxLifetimeMs; // disabled by default
+
     private long keepAliveIntervalMs = 30000; // 30 seconds default
 
     private boolean keepAliveEnabled = true;
@@ -255,13 +259,17 @@ public class SSEManager implements InitializingBean, DisposableBean {
     }
 
     /**
-     * Cleans up stale connections that have exceeded the timeout.
+     * Closes connections that nothing could be written to within the timeout, that have had no event for the idle timeout, or that have
+     * reached their maximum lifetime.
      */
-    private void cleanupStaleConnections() {
+    void cleanupStaleConnections() {
         long now = System.currentTimeMillis();
         List<String> removals = new ArrayList<>();
         for (SSEConnection connection : connections.values()) {
-            if (!connection.isConnected() || (now - connection.getLastActivity()) > connectionTimeoutMs) {
+            boolean stale = !connection.isConnected() || (now - connection.getLastActivity()) > connectionTimeoutMs;
+            boolean idle = idleTimeoutMs > 0 && (now - connection.getLastEventTime()) > idleTimeoutMs;
+            boolean expired = maxLifetimeMs > 0 && (now - connection.getCreatedTime()) > maxLifetimeMs;
+            if (stale || idle || expired) {
                 removals.add(connection.getConnectionId());
             }
         }
@@ -290,7 +298,44 @@ public class SSEManager implements InitializingBean, DisposableBean {
     }
 
     /**
-     * Sets the connection timeout in milliseconds.
+     * Sets how long a connection may go without any event before it is closed. Keep-alives do not count, so this also closes connections
+     * that are healthy but unused; browsers reconnect by themselves.
+     *
+     * @param idleTimeoutMs timeout in milliseconds, or 0 to keep idle connections open, the default
+     */
+    public void setIdleTimeoutMs(long idleTimeoutMs) {
+        this.idleTimeoutMs = idleTimeoutMs;
+    }
+
+    /**
+     * Gets the idle timeout in milliseconds.
+     *
+     * @return timeout in milliseconds, or 0 if disabled
+     */
+    public long getIdleTimeoutMs() {
+        return idleTimeoutMs;
+    }
+
+    /**
+     * Sets how long a connection may stay open, however busy it is. Browsers reconnect by themselves, and are then authorized again.
+     *
+     * @param maxLifetimeMs lifetime in milliseconds, or 0 for no limit, the default
+     */
+    public void setMaxLifetimeMs(long maxLifetimeMs) {
+        this.maxLifetimeMs = maxLifetimeMs;
+    }
+
+    /**
+     * Gets the maximum lifetime of a connection in milliseconds.
+     *
+     * @return lifetime in milliseconds, or 0 if unlimited
+     */
+    public long getMaxLifetimeMs() {
+        return maxLifetimeMs;
+    }
+
+    /**
+     * Sets how long a connection may go without a successful write, keep-alives included, before it is closed as dead.
      *
      * @param connectionTimeoutMs timeout in milliseconds
      */

@@ -43,7 +43,15 @@ public class SSEConnection {
 
     private final AtomicLong lastEventId = new AtomicLong(0);
 
+    private final long createdTime = System.currentTimeMillis();
+
+    private final String remoteAddress;
+
+    private final String principalName;
+
     private volatile long lastActivity;
+
+    private volatile long lastEventTime = createdTime;
 
     /**
      * Creates a new SSE connection.
@@ -54,6 +62,22 @@ public class SSEConnection {
      * @param scope The Red5 scope this connection belongs to
      */
     public SSEConnection(String connectionId, AsyncContext asyncContext, HttpServletResponse response, IScope scope) {
+        this(connectionId, asyncContext, response, scope, null, null);
+    }
+
+    /**
+     * Creates a new SSE connection for a known client.
+     *
+     * @param connectionId Unique identifier for this connection
+     * @param asyncContext The async servlet context
+     * @param response The HTTP response
+     * @param scope The Red5 scope this connection belongs to
+     * @param remoteAddress address of the client, or null if unknown
+     * @param principalName name of the authenticated user, or null if there is none
+     */
+    public SSEConnection(String connectionId, AsyncContext asyncContext, HttpServletResponse response, IScope scope, String remoteAddress, String principalName) {
+        this.remoteAddress = remoteAddress;
+        this.principalName = principalName;
         this.connectionId = connectionId;
         this.asyncContext = asyncContext;
         this.response = response;
@@ -127,7 +151,7 @@ public class SSEConnection {
                 if (outputStream != null) {
                     outputStream.write(eventBytes);
                     outputStream.flush();
-                    lastActivity = System.currentTimeMillis();
+                    lastEventTime = lastActivity = System.currentTimeMillis();
                     log.trace("Sent SSE event to connection {}: {}", connectionId, eventBuilder.toString().trim());
                     return true;
                 } else {
@@ -213,7 +237,44 @@ public class SSEConnection {
     }
 
     /**
-     * Gets the last activity timestamp.
+     * Gets the address of the client.
+     *
+     * @return remote address, or null if unknown
+     */
+    public String getRemoteAddress() {
+        return remoteAddress;
+    }
+
+    /**
+     * Gets the name of the authenticated user.
+     *
+     * @return principal name, or null if the client is not authenticated
+     */
+    public String getPrincipalName() {
+        return principalName;
+    }
+
+    /**
+     * Gets the time this connection was created.
+     *
+     * @return creation time in milliseconds
+     */
+    public long getCreatedTime() {
+        return createdTime;
+    }
+
+    /**
+     * Gets the time the last event was sent, or the creation time if there was none. Unlike {@link #getLastActivity()} this does not
+     * count keep-alives.
+     *
+     * @return last event time in milliseconds
+     */
+    public long getLastEventTime() {
+        return lastEventTime;
+    }
+
+    /**
+     * Gets the time of the last successful write, including keep-alives.
      *
      * @return last activity time in milliseconds
      */

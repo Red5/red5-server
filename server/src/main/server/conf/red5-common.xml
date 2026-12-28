@@ -114,6 +114,10 @@
     <bean id="sseManager" class="org.red5.server.net.sse.SSEManager" init-method="afterPropertiesSet" destroy-method="destroy">
         <!-- Connection timeout in milliseconds (default: 5 minutes) -->
         <property name="connectionTimeoutMs" value="${sse.connection.timeout.ms:300000}"/>
+        <!-- Close connections without any event for this long, keep-alives not counted (default: 0, disabled) -->
+        <property name="idleTimeoutMs" value="${sse.idle.timeout.ms:0}"/>
+        <!-- Close connections after this long, however busy (default: 0, disabled) -->
+        <property name="maxLifetimeMs" value="${sse.max.lifetime.ms:0}"/>
         <!-- Keep-alive interval in milliseconds (default: 30 seconds) -->
         <property name="keepAliveIntervalMs" value="${sse.keepalive.interval.ms:30000}"/>
         <!-- Enable/disable keep-alive messages (default: true) -->
