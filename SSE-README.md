@@ -116,13 +116,13 @@ The servlet accepts these optional init parameters:
 | Parameter | Default | Purpose |
 |---|---|---|
 | `allowedOrigins` | none | Comma separated origins, such as `https://app.example.com`, granted cross-origin access with credentials. `*` grants any origin without credentials. When unset no CORS headers are sent, so only same-origin pages can connect. |
-| `allowPost` | `false` | Accept `POST` requests that publish events. Posted events only reach connections of the servlet's own application; a `scope` target must be inside that application. There is no built-in authentication, so only enable this with an authorization handler (see below) or behind your own access control. |
+| `allowPost` | `false` | Accept `POST` requests that publish events. Posted events only reach connections of the servlet's own application; a `scope` target must be inside that application. The authorization handler decides about each post (see below). With `requireAuthorization` set to `false` and no handler, anyone can post, so only do that behind your own access control. |
 | `maxPostBytes` | `65536` | Largest accepted `POST` body. |
 | `maxConnections` | `1000` | SSE connections allowed across the server before new ones get `503`. |
 | `maxConnectionsPerApplication` | `0` | SSE connections allowed for this application, `0` for no limit. |
 | `maxConnectionsPerAddress` | `0` | SSE connections allowed from one remote address, `0` for no limit. Viewers behind one NAT or proxy share an address. |
 | `maxConnectionsPerPrincipal` | `0` | SSE connections allowed for one authenticated user of this application, `0` for no limit. |
-| `requireAuthorization` | `false` | Refuse every request unless the application has an authorization handler. |
+| `requireAuthorization` | `true` | Refuse every request unless the application has an authorization handler (see below). Only `false` turns it off. |
 | `cors.enabled` | `true` | Set to `false` to leave CORS to an external filter. |
 
 Before 2.0.46 the servlet echoed back any `Origin` with credentials allowed and accepted unauthenticated posts that could broadcast to every SSE connection on the server.
@@ -144,7 +144,7 @@ Ensure that the CORS filter allows these headers:
 
 #### Authorizing subscribers and publishers
 
-By default anyone who can reach the endpoint can subscribe. To decide per request, implement `ISSEAuthorizationHandler` on the application's handler (its `web.handler` bean). A refused request, or an exception, gets `403`.
+Every request is refused with `403` until the application decides who may connect. To do so, implement `ISSEAuthorizationHandler` on the application's handler (its `web.handler` bean). A request it refuses, or an exception, also gets `403`.
 
 ```java
 public class MyApplication extends SSEApplicationAdapter implements ISSEAuthorizationHandler {
@@ -161,7 +161,16 @@ public class MyApplication extends SSEApplicationAdapter implements ISSEAuthoriz
 }
 ```
 
-Set the `requireAuthorization` init parameter to `true` so that a missing handler refuses requests instead of accepting them.
+For a feed that is meant to be public, set the `requireAuthorization` init parameter to `false` instead. Anyone who can reach the endpoint can then subscribe, unless the application has a handler, which is always asked:
+
+```xml
+<init-param>
+    <param-name>requireAuthorization</param-name>
+    <param-value>false</param-value>
+</init-param>
+```
+
+Up to 2.2.3 the default was `false`. Applications without a handler need one of these two changes when upgrading.
 
 ### 3. Configuration Properties
 
@@ -391,7 +400,7 @@ Enable debug logging for SSE components:
 ## Security Considerations
 
 - **Authentication**: Use container security or a filter; the user is then available to the authorization handler
-- **Authorization**: Implement `ISSEAuthorizationHandler` and set `requireAuthorization`
+- **Authorization**: Implement `ISSEAuthorizationHandler`, and only set `requireAuthorization` to `false` for public feeds
 - **Rate Limiting**: Consider implementing rate limiting for broadcast operations
 - **Input Validation**: Validate all event data before broadcasting
 - **CORS**: Configure CORS policies appropriately for your deployment
