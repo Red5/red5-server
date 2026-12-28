@@ -116,9 +116,13 @@ The servlet accepts these optional init parameters:
 | Parameter | Default | Purpose |
 |---|---|---|
 | `allowedOrigins` | none | Comma separated origins, such as `https://app.example.com`, granted cross-origin access with credentials. `*` grants any origin without credentials. When unset no CORS headers are sent, so only same-origin pages can connect. |
-| `allowPost` | `false` | Accept `POST` requests that publish events. Posted events only reach connections of the servlet's own application; a `scope` target must be inside that application. There is no built-in authentication, so only enable this behind your own access control. |
+| `allowPost` | `false` | Accept `POST` requests that publish events. Posted events only reach connections of the servlet's own application; a `scope` target must be inside that application. There is no built-in authentication, so only enable this with an authorization handler (see below) or behind your own access control. |
 | `maxPostBytes` | `65536` | Largest accepted `POST` body. |
 | `maxConnections` | `1000` | SSE connections allowed across the server before new ones get `503`. |
+| `maxConnectionsPerApplication` | `0` | SSE connections allowed for this application, `0` for no limit. |
+| `maxConnectionsPerAddress` | `0` | SSE connections allowed from one remote address, `0` for no limit. Viewers behind one NAT or proxy share an address. |
+| `maxConnectionsPerPrincipal` | `0` | SSE connections allowed for one authenticated user of this application, `0` for no limit. |
+| `requireAuthorization` | `false` | Refuse every request unless the application has an authorization handler. |
 | `cors.enabled` | `true` | Set to `false` to leave CORS to an external filter. |
 
 Before 2.0.46 the servlet echoed back any `Origin` with credentials allowed and accepted unauthenticated posts that could broadcast to every SSE connection on the server.
@@ -138,6 +142,27 @@ Ensure that the CORS filter allows these headers:
 - `Cache-Control`
 - `Last-Event-ID`
 
+#### Authorizing subscribers and publishers
+
+By default anyone who can reach the endpoint can subscribe. To decide per request, implement `ISSEAuthorizationHandler` on the application's handler (its `web.handler` bean). A refused request, or an exception, gets `403`.
+
+```java
+public class MyApplication extends SSEApplicationAdapter implements ISSEAuthorizationHandler {
+
+    @Override
+    public boolean sseSubscribe(HttpServletRequest request, IScope scope) {
+        return request.getUserPrincipal() != null;
+    }
+
+    @Override
+    public boolean ssePublish(HttpServletRequest request, IScope scope, String connectionId, String event) {
+        return request.isUserInRole("publisher");
+    }
+}
+```
+
+Set the `requireAuthorization` init parameter to `true` so that a missing handler refuses requests instead of accepting them.
+
 ### 3. Configuration Properties
 
 Configure SSE behavior using properties in `red5.properties`:
@@ -146,8 +171,14 @@ Configure SSE behavior using properties in `red5.properties`:
 # Enable/disable SSE support (default: true)
 sse.enabled=true
 
-# Connection timeout in milliseconds (default: 5 minutes)
+# Close connections nothing could be written to for this long in milliseconds, keep-alives included (default: 5 minutes)
 sse.connection.timeout.ms=300000
+
+# Close connections that had no event for this long, keep-alives are not counted (default: 0, disabled)
+sse.idle.timeout.ms=0
+
+# Close connections after this long, however busy; browsers reconnect by themselves (default: 0, disabled)
+sse.max.lifetime.ms=0
 
 # Keep-alive interval in milliseconds (default: 30 seconds)
 sse.keepalive.interval.ms=30000
@@ -359,8 +390,8 @@ Enable debug logging for SSE components:
 
 ## Security Considerations
 
-- **Authentication**: Implement authentication in the servlet if needed
-- **Authorization**: Control access to different event types/scopes
+- **Authentication**: Use container security or a filter; the user is then available to the authorization handler
+- **Authorization**: Implement `ISSEAuthorizationHandler` and set `requireAuthorization`
 - **Rate Limiting**: Consider implementing rate limiting for broadcast operations
 - **Input Validation**: Validate all event data before broadcasting
 - **CORS**: Configure CORS policies appropriately for your deployment

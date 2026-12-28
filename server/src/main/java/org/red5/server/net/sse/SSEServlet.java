@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.RandomStringUtils;
@@ -18,6 +19,7 @@ import org.red5.net.websocket.server.DefaultServerEndpointConfigurator;
 import org.red5.server.api.IServer;
 import org.red5.server.api.scope.IGlobalScope;
 import org.red5.server.api.scope.IScope;
+import org.red5.server.api.sse.ISSEAuthorizationHandler;
 import org.red5.server.scope.WebScope;
 import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
@@ -52,6 +54,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * - allowPost: accept event posts, default false. Posted events only reach connections of this servlet's application.
  * - maxPostBytes: maximum posted body size, default 65536
  * - maxConnections: maximum SSE connections across the server before new ones are refused with 503, default 1000
+ * - maxConnectionsPerApplication, maxConnectionsPerAddress, maxConnectionsPerPrincipal: SSE connections allowed for this application, for
+ *   one remote address across the server, and for one authenticated user of this application, before new ones are refused with 503,
+ *   default 0 for no limit. Behind a proxy the remote address is the proxy's unless the container is set up to resolve it.
+ * - requireAuthorization: refuse every request unless the application's handler implements ISSEAuthorizationHandler, default false
  * - cors.enabled: set to false when an external CORS filter is used, default true
  * - allowedOrigins: comma separated origins allowed cross-origin access; "*" allows any origin without credentials. When unset no
  *   CORS headers are sent, so only same-origin pages can use the endpoint.
@@ -83,6 +89,18 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     /** Maximum SSE connections across the server before new ones are refused, from the maxConnections init-param. */
     private int maxConnections = 1000;
 
+    /** Maximum SSE connections of this application, 0 for no limit. */
+    private int maxConnectionsPerApplication;
+
+    /** Maximum SSE connections from one remote address, 0 for no limit. */
+    private int maxConnectionsPerAddress;
+
+    /** Maximum SSE connections of one authenticated user of this application, 0 for no limit. */
+    private int maxConnectionsPerPrincipal;
+
+    /** Whether requests are refused when the application has no authorization handler. */
+    private boolean requireAuthorization;
+
     /** Origins granted cross-origin access, from the allowedOrigins init-param. */
     private String[] allowedOrigins = new String[0];
 
@@ -105,6 +123,19 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         if (value != null) {
             maxConnections = Integer.parseInt(value.trim());
         }
+        value = getInitParameter("maxConnectionsPerApplication");
+        if (value != null) {
+            maxConnectionsPerApplication = Integer.parseInt(value.trim());
+        }
+        value = getInitParameter("maxConnectionsPerAddress");
+        if (value != null) {
+            maxConnectionsPerAddress = Integer.parseInt(value.trim());
+        }
+        value = getInitParameter("maxConnectionsPerPrincipal");
+        if (value != null) {
+            maxConnectionsPerPrincipal = Integer.parseInt(value.trim());
+        }
+        requireAuthorization = Boolean.parseBoolean(getInitParameter("requireAuthorization"));
         corsEnabled = !"false".equalsIgnoreCase(getInitParameter("cors.enabled"));
         value = getInitParameter("allowedOrigins");
         if (value != null) {
@@ -176,26 +207,90 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
             resp.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "SSE service not available");
             return;
         }
-        if (sseManager.getConnectionCount() >= maxConnections) {
-            log.warn("SSE connection limit of {} reached, refusing {}", maxConnections, req.getRemoteAddr());
-            resp.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Too many connections");
+        if (!isAuthorized(scope, handler -> handler.sseSubscribe(req, scope))) {
+            log.info("SSE subscription to {} refused for {}", scope.getName(), req.getRemoteAddr());
+            refuse(resp, HttpServletResponse.SC_FORBIDDEN, "Not authorized");
             return;
         }
         // Generate an unguessable connection ID, since it addresses the connection
         String connectionId = RandomStringUtils.secure().nextAlphanumeric(24);
         // lets the async listener find the connection to clean up
         req.setAttribute("sse.connectionId", connectionId);
-        // Start async processing
-        AsyncContext asyncContext = req.startAsync();
-        asyncContext.setTimeout(0); // No timeout, managed by SSEManager
-        asyncContext.addListener(this);
-        // Create SSE connection
-        SSEConnection sseConnection = new SSEConnection(connectionId, asyncContext, resp, scope);
-        // Add to manager
-        sseManager.addConnection(sseConnection);
+        String principalName = req.getUserPrincipal() != null ? req.getUserPrincipal().getName() : null;
+        String remoteAddress = req.getRemoteAddr();
+        // the manager is shared by all SSE servlets
+        SSEConnection sseConnection = sseManager.addConnectionIf(() -> hasCapacity(scope, remoteAddress, principalName), () -> {
+            // Start async processing
+            AsyncContext asyncContext = req.startAsync();
+            asyncContext.setTimeout(0); // No timeout, managed by SSEManager
+            asyncContext.addListener(this);
+            return new SSEConnection(connectionId, asyncContext, resp, scope, remoteAddress, principalName);
+        });
+        if (sseConnection == null) {
+            refuse(resp, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Too many connections");
+            return;
+        }
         // Send initial connection confirmation
         sseConnection.sendEvent("connection", "connected: " + connectionId);
         log.info("Established SSE connection: {} for scope: {}", connectionId, scope.getName());
+    }
+
+    /**
+     * Sends an error response. A client that is already gone needs none.
+     */
+    private static void refuse(HttpServletResponse resp, int status, String message) {
+        try {
+            resp.sendError(status, message);
+        } catch (IOException e) {
+            log.debug("Could not send status {}", status, e);
+        }
+    }
+
+    private long countConnections(Predicate<SSEConnection> filter) {
+        return sseManager.getAllConnections().stream().filter(filter).count();
+    }
+
+    /**
+     * Returns whether another connection fits within the limits. Only called by the manager while it holds its lock.
+     */
+    private boolean hasCapacity(IScope scope, String remoteAddress, String principalName) {
+        if (sseManager.getConnectionCount() >= maxConnections) {
+            log.warn("SSE connection limit of {} reached, refusing {}", maxConnections, remoteAddress);
+            return false;
+        }
+        if (maxConnectionsPerApplication > 0 && countConnections(c -> scope.equals(c.getScope())) >= maxConnectionsPerApplication) {
+            log.warn("SSE connection limit of {} for application {} reached, refusing {}", maxConnectionsPerApplication, scope.getName(), remoteAddress);
+            return false;
+        }
+        if (maxConnectionsPerAddress > 0 && remoteAddress != null && countConnections(c -> remoteAddress.equals(c.getRemoteAddress())) >= maxConnectionsPerAddress) {
+            log.warn("SSE connection limit of {} per address reached, refusing {}", maxConnectionsPerAddress, remoteAddress);
+            return false;
+        }
+        // user names are only unique within an application
+        if (maxConnectionsPerPrincipal > 0 && principalName != null && countConnections(c -> scope.equals(c.getScope()) && principalName.equals(c.getPrincipalName())) >= maxConnectionsPerPrincipal) {
+            log.warn("SSE connection limit of {} per user reached, refusing {}", maxConnectionsPerPrincipal, remoteAddress);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Asks the application's authorization handler. Without one the answer is yes, unless authorization is required.
+     */
+    private boolean isAuthorized(IScope scope, Predicate<ISSEAuthorizationHandler> decision) {
+        ISSEAuthorizationHandler handler = (ISSEAuthorizationHandler) ScopeUtils.getScopeService(scope, ISSEAuthorizationHandler.class);
+        if (handler == null) {
+            if (requireAuthorization) {
+                log.warn("SSE authorization is required but the handler of {} does not implement ISSEAuthorizationHandler", scope.getName());
+            }
+            return !requireAuthorization;
+        }
+        try {
+            return decision.test(handler);
+        } catch (RuntimeException e) {
+            log.warn("SSE authorization failed for {}, refusing", scope.getName(), e);
+            return false;
+        }
     }
 
     @Override
@@ -251,16 +346,11 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
                 return;
             }
             int successCount = 0;
-            // Handle different event targets
-            if (eventRequest.connectionId != null && !eventRequest.connectionId.isEmpty()) {
-                // Send to specific connection
-                SSEConnection target = sseManager.getConnection(eventRequest.connectionId);
-                boolean success = target != null && appScope.equals(target.getScope()) && target.sendEvent(eventRequest.event, eventRequest.data);
-                successCount = success ? 1 : 0;
-                log.debug("Sent event '{}' to connection '{}': {}", eventRequest.event, eventRequest.connectionId, success);
-            } else if (eventRequest.scope != null && !eventRequest.scope.isEmpty()) {
+            boolean toConnection = eventRequest.connectionId != null && !eventRequest.connectionId.isEmpty();
+            IScope targetScope = appScope;
+            if (!toConnection && eventRequest.scope != null && !eventRequest.scope.isEmpty()) {
                 // Send to specific scope within this application
-                IScope targetScope = resolveScope(eventRequest.scope);
+                targetScope = resolveScope(eventRequest.scope);
                 if (targetScope == null) {
                     resp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Scope not found: " + eventRequest.scope);
                     return;
@@ -269,12 +359,25 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
                     resp.sendError(HttpServletResponse.SC_FORBIDDEN, "Scope is outside this application");
                     return;
                 }
-                successCount = sseManager.broadcastEventToScope(targetScope, eventRequest.event, eventRequest.data);
-                log.debug("Broadcast event '{}' to scope '{}': {} connections", eventRequest.event, eventRequest.scope, successCount);
+            }
+            final IScope publishScope = targetScope;
+            // the application's handler decides, also for its inner scopes
+            if (!isAuthorized(appScope, handler -> handler.ssePublish(req, publishScope, toConnection ? eventRequest.connectionId : null, eventRequest.event))) {
+                log.info("SSE event post to {} refused for {}", publishScope.getName(), req.getRemoteAddr());
+                resp.sendError(HttpServletResponse.SC_FORBIDDEN, "Not authorized");
+                return;
+            }
+            // Handle different event targets
+            if (toConnection) {
+                // Send to specific connection
+                SSEConnection target = sseManager.getConnection(eventRequest.connectionId);
+                boolean success = target != null && appScope.equals(target.getScope()) && target.sendEvent(eventRequest.event, eventRequest.data);
+                successCount = success ? 1 : 0;
+                log.debug("Sent event '{}' to connection '{}': {}", eventRequest.event, eventRequest.connectionId, success);
             } else {
-                // Broadcast to this application's connections
-                successCount = sseManager.broadcastEventToScope(appScope, eventRequest.event, eventRequest.data);
-                log.debug("Broadcast event '{}' to application {}: {} recipients", eventRequest.event, appScope.getName(), successCount);
+                // Broadcast to the connections of the given scope, or of this application
+                successCount = sseManager.broadcastEventToScope(publishScope, eventRequest.event, eventRequest.data);
+                log.debug("Broadcast event '{}' to scope '{}': {} connections", eventRequest.event, publishScope.getName(), successCount);
             }
             // Return success response
             resp.setStatus(HttpServletResponse.SC_OK);
