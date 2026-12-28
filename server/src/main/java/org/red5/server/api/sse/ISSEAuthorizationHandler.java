@@ -6,8 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * Lets an application decide who may use its Server-Sent Events endpoint. Implement it on the application's scope handler (the
- * <code>web.handler</code> bean). Without it every subscriber is accepted, unless the SSE servlet's <code>requireAuthorization</code>
- * init-param is true, in which case every request is refused.
+ * <code>web.handler</code> bean). Without it every request is refused, unless the SSE servlet's <code>requireAuthorization</code>
+ * init-param is false, in which case every request is accepted.
  *
  * An exception thrown by either method refuses the request.
  *

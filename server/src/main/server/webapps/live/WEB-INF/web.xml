@@ -34,7 +34,8 @@
         <param-value>500</param-value>
     </context-param>
     -->
-    <!-- Server-Sent Events Servlet -->
+    <!-- Server-Sent Events Servlet. Requests are refused unless the application's handler implements ISSEAuthorizationHandler; for a public
+         feed add the init-param requireAuthorization with the value false. See SSE-README.md -->
     <!--
     <servlet>
         <servlet-name>sse</servlet-name>

@@ -90,12 +90,34 @@ public class SSEAdmissionTest {
     @Before
     public void setUp() {
         appScope = new Scope(null, ScopeType.APPLICATION, APP, false);
+        // accepts everyone, for the tests that are not about authorization
+        appScope.setHandler(new DecidingApp());
     }
 
     @Test
-    public void testSubscribeWithoutHandlerIsAcceptedByDefault() throws Exception {
+    public void testRequestsWithoutHandlerAreRefusedByDefault() throws Exception {
         appScope.setHandler(new MultiThreadedApplicationAdapter());
-        Exchange exchange = subscribe(servlet(Map.of()), "10.0.0.1", null);
+        // a value other than false does not open the endpoint
+        for (Map<String, String> params : List.of(Map.of("allowPost", "true"), Map.of("allowPost", "true", "requireAuthorization", "no"))) {
+            SSEServlet servlet = servlet(params);
+            assertEquals(403, subscribe(servlet, "10.0.0.1", null).status);
+            assertEquals(403, post(servlet, "{\"event\":\"e\",\"data\":\"d\"}").status);
+        }
+        assertEquals(0, manager.getConnectionCount());
+    }
+
+    @Test
+    public void testHandlerIsAskedWhenAuthorizationIsNotRequired() throws Exception {
+        DecidingApp app = new DecidingApp();
+        app.answer = false;
+        appScope.setHandler(app);
+        assertEquals(403, subscribe(servlet(Map.of("requireAuthorization", "false")), "10.0.0.1", null).status);
+    }
+
+    @Test
+    public void testPublicFeedAcceptsWithoutHandler() throws Exception {
+        appScope.setHandler(new MultiThreadedApplicationAdapter());
+        Exchange exchange = subscribe(servlet(Map.of("requireAuthorization", " False ")), "10.0.0.1", null);
         assertEquals(0, exchange.status);
         assertEquals(1, manager.getConnectionCount());
         assertTrue(exchange.body.toString(StandardCharsets.UTF_8).contains("event: connection\n"));

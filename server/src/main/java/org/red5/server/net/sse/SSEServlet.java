@@ -57,7 +57,8 @@ import jakarta.servlet.http.HttpServletResponse;
  * - maxConnectionsPerApplication, maxConnectionsPerAddress, maxConnectionsPerPrincipal: SSE connections allowed for this application, for
  *   one remote address across the server, and for one authenticated user of this application, before new ones are refused with 503,
  *   default 0 for no limit. Behind a proxy the remote address is the proxy's unless the container is set up to resolve it.
- * - requireAuthorization: refuse every request unless the application's handler implements ISSEAuthorizationHandler, default false
+ * - requireAuthorization: refuse every request unless the application's handler implements ISSEAuthorizationHandler, default true. Only
+ *   "false" turns it off, which lets anyone who can reach the endpoint subscribe, and post if allowPost is set.
  * - cors.enabled: set to false when an external CORS filter is used, default true
  * - allowedOrigins: comma separated origins allowed cross-origin access; "*" allows any origin without credentials. When unset no
  *   CORS headers are sent, so only same-origin pages can use the endpoint.
@@ -99,7 +100,10 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     private int maxConnectionsPerPrincipal;
 
     /** Whether requests are refused when the application has no authorization handler. */
-    private boolean requireAuthorization;
+    private boolean requireAuthorization = true;
+
+    /** Whether the missing handler was reported, so requests cannot fill the log. */
+    private volatile boolean missingHandlerLogged;
 
     /** Origins granted cross-origin access, from the allowedOrigins init-param. */
     private String[] allowedOrigins = new String[0];
@@ -135,7 +139,9 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         if (value != null) {
             maxConnectionsPerPrincipal = Integer.parseInt(value.trim());
         }
-        requireAuthorization = Boolean.parseBoolean(getInitParameter("requireAuthorization"));
+        value = getInitParameter("requireAuthorization");
+        // anything but an explicit false keeps the endpoint closed
+        requireAuthorization = value == null || !"false".equalsIgnoreCase(value.trim());
         corsEnabled = !"false".equalsIgnoreCase(getInitParameter("cors.enabled"));
         value = getInitParameter("allowedOrigins");
         if (value != null) {
@@ -275,13 +281,14 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     }
 
     /**
-     * Asks the application's authorization handler. Without one the answer is yes, unless authorization is required.
+     * Asks the application's authorization handler. Without one the answer is no, unless authorization is not required.
      */
     private boolean isAuthorized(IScope scope, Predicate<ISSEAuthorizationHandler> decision) {
         ISSEAuthorizationHandler handler = (ISSEAuthorizationHandler) ScopeUtils.getScopeService(scope, ISSEAuthorizationHandler.class);
         if (handler == null) {
-            if (requireAuthorization) {
-                log.warn("SSE authorization is required but the handler of {} does not implement ISSEAuthorizationHandler", scope.getName());
+            if (requireAuthorization && !missingHandlerLogged) {
+                missingHandlerLogged = true;
+                log.warn("Refusing SSE requests for {}: its handler does not implement ISSEAuthorizationHandler. Implement it to decide who may connect, or set the requireAuthorization init-param of the SSE servlet to false to let anyone connect", scope.getName());
             }
             return !requireAuthorization;
         }
