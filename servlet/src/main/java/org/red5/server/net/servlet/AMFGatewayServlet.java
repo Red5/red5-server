@@ -117,7 +117,7 @@ public class AMFGatewayServlet extends HttpServlet {
      * @return scope
      */
     protected IGlobalScope getGlobalScope(HttpServletRequest req) {
-        String path = req.getContextPath() + req.getServletPath();
+        String path = getServletContext().getContextPath() + req.getServletPath();
         log.debug("getGlobalScope path: {}", path);
         if (path.startsWith("/")) {
             path = path.substring(1);
@@ -206,7 +206,8 @@ public class AMFGatewayServlet extends HttpServlet {
         ServletUtils.copy(req, reqBuffer.asOutputStream());
         reqBuffer.flip();
         RemotingPacket packet = (RemotingPacket) codecFactory.getRemotingDecoder().decode(reqBuffer);
-        String path = req.getContextPath();
+        // the path of the web application, not as the client wrote it
+        String path = getServletContext().getContextPath();
         if (path == null) {
             path = "";
         }
