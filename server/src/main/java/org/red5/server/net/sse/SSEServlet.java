@@ -11,10 +11,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.apache.commons.lang3.RandomStringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.red5.net.websocket.server.DefaultServerEndpointConfigurator;
 import org.red5.server.api.IServer;
 import org.red5.server.api.scope.IGlobalScope;
@@ -103,7 +105,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     private boolean requireAuthorization = true;
 
     /** Whether the missing handler was reported, so requests cannot fill the log. */
-    private volatile boolean missingHandlerLogged;
+    private final AtomicBoolean missingHandlerLogged = new AtomicBoolean();
 
     /** Origins granted cross-origin access, from the allowedOrigins init-param. */
     private String[] allowedOrigins = new String[0];
@@ -139,9 +141,8 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         if (value != null) {
             maxConnectionsPerPrincipal = Integer.parseInt(value.trim());
         }
-        value = getInitParameter("requireAuthorization");
         // anything but an explicit false keeps the endpoint closed
-        requireAuthorization = value == null || !"false".equalsIgnoreCase(value.trim());
+        requireAuthorization = !"false".equalsIgnoreCase(StringUtils.trim(getInitParameter("requireAuthorization")));
         corsEnabled = !"false".equalsIgnoreCase(getInitParameter("cors.enabled"));
         value = getInitParameter("allowedOrigins");
         if (value != null) {
@@ -286,8 +287,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     private boolean isAuthorized(IScope scope, Predicate<ISSEAuthorizationHandler> decision) {
         ISSEAuthorizationHandler handler = (ISSEAuthorizationHandler) ScopeUtils.getScopeService(scope, ISSEAuthorizationHandler.class);
         if (handler == null) {
-            if (requireAuthorization && !missingHandlerLogged) {
-                missingHandlerLogged = true;
+            if (requireAuthorization && missingHandlerLogged.compareAndSet(false, true)) {
                 log.warn("Refusing SSE requests for {}: its handler does not implement ISSEAuthorizationHandler. Implement it to decide who may connect, or set the requireAuthorization init-param of the SSE servlet to false to let anyone connect", scope.getName());
             }
             return !requireAuthorization;
