@@ -18,6 +18,7 @@ import org.red5.net.websocket.server.DefaultServerEndpointConfigurator;
 import org.red5.server.api.IServer;
 import org.red5.server.api.scope.IGlobalScope;
 import org.red5.server.api.scope.IScope;
+import org.red5.server.net.servlet.ServletUtils;
 import org.red5.server.scope.WebScope;
 import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
@@ -160,7 +161,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
         // Handle CORS preflight if needed
         handleCORS(req, resp);
         // Get the scope for this connection
-        IScope scope = getScope(req);
+        IScope scope = getScope();
         if (scope == null) {
             log.warn("No scope available for SSE connection");
             resp.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Scope not available");
@@ -240,7 +241,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
                 return;
             }
             // posts only reach connections of this servlet's application
-            IScope appScope = getScope(req);
+            IScope appScope = getScope();
             if (appScope == null) {
                 resp.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Scope not available");
                 return;
@@ -357,9 +358,9 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
     }
 
     /**
-     * Gets the scope for the current request.
+     * Gets this servlet's application scope.
      */
-    private IScope getScope(HttpServletRequest req) {
+    private IScope getScope() {
         if (webScope == null) {
             log.warn("Web scope is not available");
             return null;
@@ -369,28 +370,7 @@ public class SSEServlet extends HttpServlet implements AsyncListener {
             log.warn("Global scope is not available");
             return null;
         }
-        String path = req.getContextPath();
-        log.debug("Request context path: {} path info: {}", path, req.getPathInfo());
-        if (path == null || path.equals("/")) {
-            // Default to root application
-            return ScopeUtils.resolveScope(globalScope, "/live");
-        } else {
-            // Extract application name from path
-            String[] parts = path.split("/");
-            if (parts.length > 1) {
-                String appName = parts[1];
-                IScope appScope = ScopeUtils.resolveScope(globalScope, appName);
-                if (appScope != null && ScopeUtils.isApp(appScope)) {
-                    return appScope;
-                } else {
-                    log.warn("Application scope '{}' not found, defaulting to 'live'", appName);
-                    return ScopeUtils.resolveScope(globalScope, "/live");
-                }
-            } else {
-                log.warn("Invalid path info '{}', defaulting to 'live'", path);
-                return ScopeUtils.resolveScope(globalScope, "/live");
-            }
-        }
+        return ServletUtils.getApplicationScope(getServletContext(), globalScope);
     }
 
     // AsyncListener implementation

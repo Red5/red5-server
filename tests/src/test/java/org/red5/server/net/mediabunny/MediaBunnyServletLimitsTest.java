@@ -234,7 +234,7 @@ public class MediaBunnyServletLimitsTest {
             private static final long serialVersionUID = 1L;
 
             @Override
-            IScope getScope(HttpServletRequest req) {
+            IScope getScope() {
                 return scope;
             }
         };

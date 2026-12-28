@@ -70,7 +70,7 @@ public class AMFTunnelServlet extends HttpServlet {
         HttpPost post = null;
         try {
             post = new HttpPost(postAcceptorURL);
-            String path = req.getContextPath();
+            String path = getServletContext().getContextPath();
             if (path == null) {
                 path = "";
             }
