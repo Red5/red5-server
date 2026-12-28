@@ -15,9 +15,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import org.red5.server.api.scope.IGlobalScope;
+import org.red5.server.api.scope.IScope;
+import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -205,6 +209,26 @@ public class ServletUtils {
             }
         }
         return Collections.unmodifiableList(addresses);
+    }
+
+    /**
+     * Returns the application scope that belongs to a web application. This takes the servlet context instead of a request, because
+     * {@link HttpServletRequest#getContextPath()} returns the path as the client wrote it: a request for
+     * <code>/live/../chat/events</code> reaches the chat application, but its first path segment is live.
+     *
+     * @param context servlet context of the web application
+     * @param globalScope global scope that holds the application
+     * @return application scope, which is live for the root web application, or null if the application has none
+     */
+    public static IScope getApplicationScope(ServletContext context, IGlobalScope globalScope) {
+        String path = context.getContextPath();
+        String name = path == null || path.isEmpty() || "/".equals(path) ? "live" : path.split("/")[1];
+        IScope scope = ScopeUtils.resolveScope(globalScope, name);
+        if (scope == null || !ScopeUtils.isApp(scope)) {
+            log.warn("No application scope '{}' for web application '{}'", name, path);
+            return null;
+        }
+        return scope;
     }
 
 }

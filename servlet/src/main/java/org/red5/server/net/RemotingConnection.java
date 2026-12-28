@@ -242,7 +242,7 @@ public class RemotingConnection implements IRemotingConnection {
 
     /** {@inheritDoc} */
     public String getPath() {
-        String path = request.getContextPath();
+        String path = request.getServletContext().getContextPath();
         if (request.getPathInfo() != null) {
             path += request.getPathInfo();
         }

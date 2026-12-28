@@ -17,6 +17,7 @@ import org.red5.server.api.service.IStreamSecurityService;
 import org.red5.server.api.stream.IStreamPlaybackSecurity;
 import org.red5.server.net.mediabunny.MediaBunnyStreamRegistry.StreamSubscription;
 import org.red5.server.net.mediabunny.MediaBunnyStreamRegistry.SubscriberLimitException;
+import org.red5.server.net.servlet.ServletUtils;
 import org.red5.server.scope.WebScope;
 import org.red5.server.util.ScopeUtils;
 import org.slf4j.Logger;
@@ -161,7 +162,7 @@ public class MediaBunnyServlet extends HttpServlet implements AsyncListener {
             resp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing stream parameter");
             return;
         }
-        IScope scope = getScope(req);
+        IScope scope = getScope();
         if (scope == null) {
             resp.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Scope not available");
             return;
@@ -314,12 +315,11 @@ public class MediaBunnyServlet extends HttpServlet implements AsyncListener {
     }
 
     /**
-     * Resolves the application scope for the request from its context path, falling back to the live application.
+     * Returns this servlet's application scope.
      *
-     * @param req request
-     * @return application scope, or null if the server is not available
+     * @return application scope, or null if it or the server is not available
      */
-    IScope getScope(HttpServletRequest req) {
+    IScope getScope() {
         if (webAppCtx == null) {
             lookupWebContext();
         }
@@ -330,19 +330,7 @@ public class MediaBunnyServlet extends HttpServlet implements AsyncListener {
         if (globalScope == null) {
             return null;
         }
-        String path = req.getContextPath();
-        if (path == null || path.equals("/")) {
-            return ScopeUtils.resolveScope(globalScope, "/live");
-        }
-        String[] parts = path.split("/");
-        if (parts.length > 1) {
-            String appName = parts[1];
-            IScope appScope = ScopeUtils.resolveScope(globalScope, appName);
-            if (appScope != null && ScopeUtils.isApp(appScope)) {
-                return appScope;
-            }
-        }
-        return ScopeUtils.resolveScope(globalScope, "/live");
+        return ServletUtils.getApplicationScope(getServletContext(), globalScope);
     }
 
     /**
