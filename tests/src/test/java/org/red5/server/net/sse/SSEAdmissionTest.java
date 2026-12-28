@@ -87,6 +87,9 @@ public class SSEAdmissionTest {
 
     private Scope appScope;
 
+    /** Path of the web application the servlet runs in. */
+    private String contextPath = "/" + APP;
+
     @Before
     public void setUp() {
         appScope = new Scope(null, ScopeType.APPLICATION, APP, false);
@@ -112,6 +115,19 @@ public class SSEAdmissionTest {
         app.answer = false;
         appScope.setHandler(app);
         assertEquals(403, subscribe(servlet(Map.of("requireAuthorization", "false")), "10.0.0.1", null).status);
+    }
+
+    @Test
+    public void testRequestPathDoesNotSelectTheApplication() throws Exception {
+        subscribe(servlet(Map.of()), "10.0.0.1", null);
+        assertEquals(appScope, manager.getAllConnections().iterator().next().getScope());
+    }
+
+    @Test
+    public void testMissingApplicationIsRefused() throws Exception {
+        contextPath = "/missing";
+        assertEquals(500, subscribe(servlet(Map.of("requireAuthorization", "false")), "10.0.0.1", null).status);
+        assertEquals(0, manager.getConnectionCount());
     }
 
     @Test
@@ -277,9 +293,9 @@ public class SSEAdmissionTest {
                 case "getName":
                     return "default";
                 case "hasChildScope":
-                    return true;
+                    return List.of("other", APP).contains(args[0]);
                 case "getScope":
-                    return "other".equals(args[0]) ? other : appScope;
+                    return "other".equals(args[0]) ? other : APP.equals(args[0]) ? appScope : null;
                 default:
                     return null;
             }
@@ -296,7 +312,12 @@ public class SSEAdmissionTest {
             }
 
         });
-        ServletContext context = proxy(ServletContext.class, (name, args) -> "getAttribute".equals(name) && WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE.equals(args[0]) ? appCtx : null);
+        ServletContext context = proxy(ServletContext.class, (name, args) -> {
+            if ("getContextPath".equals(name)) {
+                return contextPath;
+            }
+            return "getAttribute".equals(name) && WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE.equals(args[0]) ? appCtx : null;
+        });
         ServletConfig config = proxy(ServletConfig.class, (name, args) -> {
             switch (name) {
                 case "getInitParameter":
@@ -330,7 +351,8 @@ public class SSEAdmissionTest {
                 case "getInputStream":
                     return input(bytes);
                 case "getContextPath":
-                    return "/" + APP;
+                    // the container returns this as the client wrote it
+                    return "/other/../" + APP;
                 case "getRequestURI":
                     return "/" + APP + "/events";
                 case "getRemoteAddr":
