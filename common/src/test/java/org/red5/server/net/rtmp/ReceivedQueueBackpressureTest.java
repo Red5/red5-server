@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Test;
+import org.red5.server.net.rtmp.codec.RTMP;
 import org.red5.server.net.rtmp.message.Header;
 import org.red5.server.net.rtmp.message.Packet;
 
@@ -117,6 +118,83 @@ public class ReceivedQueueBackpressureTest {
         assertEquals(0, conn.suspends.get());
         assertFalse(conn.isClosedByHandler());
         conn.close();
+    }
+
+    @Test
+    public void testEmptyPacketsSuspendAndResumeReads() throws Exception {
+        TrackingConnection conn = new TrackingConnection();
+        BlockingHandler handler = new BlockingHandler();
+        conn.setHandler(handler);
+        conn.setReceivedQueueHighPackets(100);
+        for (int i = 0; i < 200; i++) {
+            conn.handleMessageReceived(packet(0));
+        }
+        assertEquals(0, conn.getReceivedQueueBytes());
+        assertEquals("empty packets must count towards suspension", 1, conn.suspends.get());
+        assertEquals(0, conn.resumes.get());
+        handler.release.countDown();
+        for (int i = 0; i < 100 && handler.handled.get() < 200; i++) {
+            Thread.sleep(20);
+        }
+        assertEquals("packets must not be dropped", 200, handler.handled.get());
+        assertEquals(1, conn.resumes.get());
+        conn.close();
+    }
+
+    @Test
+    public void testPacketCountAboveMaximumClosesConnection() throws Exception {
+        TrackingConnection conn = new TrackingConnection();
+        BlockingHandler handler = new BlockingHandler();
+        conn.setHandler(handler);
+        conn.setReceivedQueueMaxPackets(100);
+        int sent = 0;
+        while (sent < 1_000 && !conn.isClosedByHandler()) {
+            conn.handleMessageReceived(packet(1));
+            sent++;
+        }
+        assertTrue("a packet count above the maximum must close the connection", conn.isClosedByHandler());
+        // one more than the limit, and one more again if the handler already took the first
+        assertTrue("closed after " + sent, sent <= 102);
+        handler.release.countDown();
+    }
+
+    @Test
+    public void testReadsAreNeverLeftSuspended() throws Exception {
+        TrackingConnection conn = new TrackingConnection();
+        BlockingHandler handler = new BlockingHandler();
+        handler.release.countDown();
+        conn.setHandler(handler);
+        // suspends and drains on nearly every packet, so a suspend that lands after its resume shows up
+        conn.setReceivedQueueHighPackets(1);
+        conn.setReceivedQueueMaxPackets(0);
+        for (int i = 0; i < 50_000; i++) {
+            conn.handleMessageReceived(packet(1));
+        }
+        for (int i = 0; i < 500 && handler.handled.get() < 50_000; i++) {
+            Thread.sleep(20);
+        }
+        assertEquals(50_000, handler.handled.get());
+        for (int i = 0; i < 50 && conn.receiveSuspended.get(); i++) {
+            Thread.sleep(20);
+        }
+        assertFalse("reads must resume once the queue is empty", conn.receiveSuspended.get());
+        assertEquals(conn.suspends.get(), conn.resumes.get());
+        conn.close();
+    }
+
+    @Test
+    public void testCloseReleasesQueuedPackets() throws Exception {
+        RTMPMinaConnection conn = new RTMPMinaConnection();
+        BlockingHandler handler = new BlockingHandler();
+        conn.setHandler(handler);
+        conn.setStateCode(RTMP.STATE_CONNECTED);
+        for (int i = 0; i < 50; i++) {
+            conn.handleMessageReceived(packet(1_000));
+        }
+        assertFalse(conn.receivedPacketQueue.isEmpty());
+        conn.close();
+        assertTrue("queued packets must be released while the handler is still busy", conn.receivedPacketQueue.isEmpty());
+        handler.release.countDown();
     }
 
     private static Packet packet(int size) {
