@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   push-docker-image:
-    uses: Red5/docker/.github/workflows/push-docker-image.yml@2bc7fea731644ad2caa781126fe71540e276895d
+    uses: Red5/docker/.github/workflows/push-docker-image.yml@69a0be3f82ef2d10ff43f889ea10ce30905f69cb
     with:
       version: ${{ github.event.release.tag_name }}
     secrets:
