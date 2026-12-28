@@ -205,7 +205,9 @@ public class Packet implements Externalizable {
      * Return the expiration time.
      *
      * @return expirationTime
+     * @deprecated the server does not expire packets
      */
+    @Deprecated
     public long getExpirationTime() {
         return expirationTime;
     }
@@ -214,7 +216,9 @@ public class Packet implements Externalizable {
      * Set the expiration time.
      *
      * @param expirationTime new expiration time to set
+     * @deprecated the server does not expire packets
      */
+    @Deprecated
     public void setExpirationTime(long expirationTime) {
         this.expirationTime = expirationTime;
     }
@@ -223,7 +227,9 @@ public class Packet implements Externalizable {
      * Returns true if expiration time has been reached and false otherwise.
      *
      * @return expired or not
+     * @deprecated the server does not expire packets
      */
+    @Deprecated
     public boolean isExpired() {
         // if expirationTime is zero, the expiration is not used
         return expirationTime > 0L ? System.currentTimeMillis() > expirationTime : false;

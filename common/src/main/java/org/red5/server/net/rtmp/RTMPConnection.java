@@ -249,9 +249,26 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
     protected long receivedQueueMaxBytes = 64L * 1024 * 1024;
 
     /**
+     * Queued packets above which reading from the peer is suspended, and below a quarter of which it resumes; 0 disables suspension by
+     * count. Small and empty packets use far more heap than their payload, so the byte limits alone do not bound them.
+     */
+    protected int receivedQueueHighPackets = 10_000;
+
+    /**
+     * Queued packets above which the connection is closed; 0 disables the limit. A single socket read can decode into tens of thousands
+     * of tiny packets after reads are suspended, so this is well above the suspension threshold.
+     */
+    protected int receivedQueueMaxPackets = 100_000;
+
+    /**
      * Whether reading from the peer is currently suspended because of a received queue backlog
      */
     protected final AtomicBoolean receiveSuspended = new AtomicBoolean();
+
+    /**
+     * Held while the suspended flag and the transport change together
+     */
+    private final Object receiveSuspendLock = new Object();
 
     /**
      * Transaction identifier for remote commands.
@@ -337,8 +354,9 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
     private int maxHandshakeTimeout = 10000;
 
     /**
-     * Maximum time in milliseconds allowed to process received message
+     * Unused, kept so existing configurations still load
      */
+    @Deprecated
     protected long maxHandlingTimeout = 500L;
 
     /**
@@ -1160,6 +1178,8 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
         }
         stopWaitForHandshake();
         stopRoundTripMeasurement();
+        // release queued packets now instead of when a slow handler returns; the receiver loop resets the counters as it exits
+        receivedPacketQueue.clear();
         // update our state
         if (state != null) {
             final byte s = getStateCode();
@@ -1642,24 +1662,17 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
         //if (isTrace) {
         //    log.trace("handleMessageReceived - {}", sessionId);
         //}
-        // set the packet expiration time if maxHandlingTimeout is not disabled (set to 0)
-        if (maxHandlingTimeout > 0) {
-            packet.setExpirationTime(System.currentTimeMillis() + maxHandlingTimeout);
+        // count the packet before queueing it, so the receiver loop never subtracts a packet that was not added yet
+        int queuedPackets = receivedQueueSizeUpdater.incrementAndGet(this);
+        long queuedBytes = receivedQueueBytesUpdater.addAndGet(this, packetSize(packet));
+        receivedPacketQueue.add(packet);
+        if ((receivedQueueMaxBytes > 0 && queuedBytes > receivedQueueMaxBytes) || (receivedQueueMaxPackets > 0 && queuedPackets > receivedQueueMaxPackets)) {
+            log.warn("Received queue for {} holds {} packets and {} bytes, above the limit of {} packets or {} bytes, closing", sessionId, queuedPackets, queuedBytes, receivedQueueMaxPackets, receivedQueueMaxBytes);
+            close();
+            return;
         }
-        // queue the packet
-        if (receivedPacketQueue.offer(packet)) {
-            // increment the queue size
-            receivedQueueSizeUpdater.incrementAndGet(this);
-            long queuedBytes = receivedQueueBytesUpdater.addAndGet(this, packetSize(packet));
-            if (receivedQueueMaxBytes > 0 && queuedBytes > receivedQueueMaxBytes) {
-                log.warn("Received queue for {} holds {} bytes, above the {} byte limit, closing", sessionId, queuedBytes, receivedQueueMaxBytes);
-                close();
-                return;
-            }
-            if (receivedQueueHighWatermark > 0 && queuedBytes > receivedQueueHighWatermark && receiveSuspended.compareAndSet(false, true)) {
-                log.debug("Received queue for {} holds {} bytes, suspending reads", sessionId, queuedBytes);
-                suspendReceive();
-            }
+        if (!receiveSuspended.get() && isReceivedQueueHigh()) {
+            suspendReceiveIfHigh();
         }
         // create the future for processing the queue as needed
         if (receivedPacketFuture == null) {
@@ -1676,10 +1689,9 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
                             }
                             // decrement the queue size
                             receivedQueueSizeUpdater.decrementAndGet(this);
-                            long queuedBytes = receivedQueueBytesUpdater.addAndGet(this, -packetSize(p));
-                            if (queuedBytes < receivedQueueLowWatermark && receiveSuspended.compareAndSet(true, false)) {
-                                log.debug("Received queue for {} drained to {} bytes, resuming reads", sessionId, queuedBytes);
-                                resumeReceive();
+                            receivedQueueBytesUpdater.addAndGet(this, -packetSize(p));
+                            if (receiveSuspended.get()) {
+                                resumeReceiveIfLow();
                             }
                             // create a task to handle the packet
                             ReceivedMessageTask task = new ReceivedMessageTask(conn, p);
@@ -1705,11 +1717,42 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
                     receivedPacketQueue.clear();
                     receivedQueueSizeUpdater.set(this, 0);
                     receivedQueueBytesUpdater.set(this, 0L);
-                    if (receiveSuspended.compareAndSet(true, false)) {
-                        resumeReceive();
-                    }
+                    resumeReceiveIfLow();
                 }
             });
+        }
+    }
+
+    private boolean isReceivedQueueHigh() {
+        return (receivedQueueHighWatermark > 0 && receivedQueueBytes > receivedQueueHighWatermark) || (receivedQueueHighPackets > 0 && receivedQueueSize > receivedQueueHighPackets);
+    }
+
+    private boolean isReceivedQueueLow() {
+        // an empty queue is always low, otherwise a watermark of 0 could leave reads suspended for good
+        return receivedQueueSize <= 0 || ((receivedQueueHighWatermark <= 0 || receivedQueueBytes < receivedQueueLowWatermark) && (receivedQueueHighPackets <= 0 || receivedQueueSize <= receivedQueueHighPackets / 4));
+    }
+
+    /**
+     * Suspends reads while the queue is high. The transport call and the flag change together under a lock, so a suspend cannot land after
+     * the resume that should undo it.
+     */
+    private void suspendReceiveIfHigh() {
+        synchronized (receiveSuspendLock) {
+            if (isReceivedQueueHigh() && receiveSuspended.compareAndSet(false, true)) {
+                log.debug("Received queue for {} holds {} packets and {} bytes, suspending reads", sessionId, receivedQueueSize, receivedQueueBytes);
+                suspendReceive();
+                // the receiver loop may have drained the queue before the flag was set, and would then never resume
+                resumeReceiveIfLow();
+            }
+        }
+    }
+
+    private void resumeReceiveIfLow() {
+        synchronized (receiveSuspendLock) {
+            if (isReceivedQueueLow() && receiveSuspended.compareAndSet(true, false)) {
+                log.debug("Received queue for {} drained to {} packets and {} bytes, resuming reads", sessionId, receivedQueueSize, receivedQueueBytes);
+                resumeReceive();
+            }
         }
     }
 
@@ -1756,6 +1799,25 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
      */
     public void setReceivedQueueMaxBytes(long receivedQueueMaxBytes) {
         this.receivedQueueMaxBytes = receivedQueueMaxBytes;
+    }
+
+    /**
+     * Sets the queued received packets above which reading from the peer is suspended; reading resumes below a quarter of it. 0 disables
+     * suspension by packet count.
+     *
+     * @param receivedQueueHighPackets high watermark in packets
+     */
+    public void setReceivedQueueHighPackets(int receivedQueueHighPackets) {
+        this.receivedQueueHighPackets = receivedQueueHighPackets;
+    }
+
+    /**
+     * Sets the queued received packets above which the connection is closed; 0 disables the limit.
+     *
+     * @param receivedQueueMaxPackets maximum queued packets
+     */
+    public void setReceivedQueueMaxPackets(int receivedQueueMaxPackets) {
+        this.receivedQueueMaxPackets = receivedQueueMaxPackets;
     }
 
     /**
@@ -2034,7 +2096,9 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
      * <p>Getter for the field <code>maxHandlingTimeout</code>.</p>
      *
      * @return a long
+     * @deprecated the value has no effect; received packets do not expire
      */
+    @Deprecated
     public long getMaxHandlingTimeout() {
         return maxHandlingTimeout;
     }
@@ -2043,7 +2107,9 @@ public abstract class RTMPConnection extends BaseConnection implements IStreamCa
      * <p>Setter for the field <code>maxHandlingTimeout</code>.</p>
      *
      * @param maxHandlingTimeout a long
+     * @deprecated the value has no effect; received packets do not expire, the received queue limits bound the backlog instead
      */
+    @Deprecated
     public void setMaxHandlingTimeout(long maxHandlingTimeout) {
         this.maxHandlingTimeout = maxHandlingTimeout;
     }
