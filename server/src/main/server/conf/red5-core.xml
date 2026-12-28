@@ -125,7 +125,6 @@
         <property name="reservedStreamsConcurrencyLevel" value="${rtmp.reserved.streams.concurrency.level}" />
     </bean>
     
-    <!-- RTMPT XXX removed, since its unlikely that anyone is still using RTMPT -->
     
     <!-- RTMPS -->
 <!--

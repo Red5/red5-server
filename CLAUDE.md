@@ -8,7 +8,7 @@ This project uses Java (primary), Rust (JNI/native layer), and Maven for builds.
 
 ## Project Overview
 
-Red5 Server is an open-source media server written in Java that supports RTMP, RTMPT, RTMPS, RTMPE, and Server-Sent Events (SSE) protocols for streaming video/audio and real-time messaging. The project uses Maven as its build system with a multi-module structure. Current version is **2.2.3**.
+Red5 Server is an open-source media server written in Java that supports RTMP, RTMPS, RTMPE, and Server-Sent Events (SSE) protocols for streaming video/audio and real-time messaging. The project uses Maven as its build system with a multi-module structure. Current version is **2.2.3**.
 
 ## Build Commands
 
@@ -160,6 +160,5 @@ Never amend a commit that has already been pushed to a remote branch. Create a n
 - **`SSE-README.md`** - Server-Sent Events implementation guide
 - **`SECURITY_FIXES_SUMMARY.md`** - RTMP security enhancements summary
 - **`RTMPS.md`** - RTMPS (secure RTMP) configuration guide
-- **`servlet/Readme.md`** - RTMPT servlet configuration
 
 This codebase follows traditional Java enterprise patterns with Spring framework integration, focusing on media streaming protocol implementation and real-time communication features.
