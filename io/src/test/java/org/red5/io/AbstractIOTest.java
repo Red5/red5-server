@@ -25,6 +25,7 @@ import java.util.Set;
 import org.apache.commons.beanutils.BeanMap;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.red5.io.amf.AMF;
 import org.red5.io.model.CircularRefBean;
@@ -43,6 +44,9 @@ import org.slf4j.LoggerFactory;
 public abstract class AbstractIOTest {
 
     protected Logger log = LoggerFactory.getLogger(AbstractIOTest.class);
+
+    @Rule
+    public AllowClasses allowClasses = new AllowClasses(Deserializer.DEFAULT_ALLOWED_PREFIX, "org.red5.io.", "org.red5.test.");
 
     protected Random rnd;
 

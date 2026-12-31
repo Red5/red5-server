@@ -5,12 +5,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Timer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -19,7 +21,10 @@ import java.util.stream.Stream;
 
 import org.apache.mina.core.buffer.IoBuffer;
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
+import org.red5.compatibility.flex.messaging.messages.AsyncMessage;
+import org.red5.compatibility.flex.messaging.messages.AsyncMessageExt;
 import org.red5.io.TestJavaBean;
 import org.red5.io.flv.IKeyFrameDataAnalyzer.KeyFrameMeta;
 
@@ -28,13 +33,83 @@ import org.red5.io.flv.IKeyFrameDataAnalyzer.KeyFrameMeta;
  */
 public class TypedObjectFilterTest {
 
+    private Set<String> defaultAllowList;
+
+    @Before
+    public void setUp() {
+        defaultAllowList = Deserializer.getAllowList();
+    }
+
     @After
     public void tearDown() {
-        Deserializer.setAllowList(null);
+        Deserializer.setAllowList(defaultAllowList);
+    }
+
+    @Test
+    public void testOnlyCompatibilityClassesAreAllowedByDefault() {
+        assertTrue(Deserializer.classAllowed("org.red5.compatibility.flex.messaging.io.ArrayCollection"));
+        for (String name : new String[] { "com.example.dto.User", "org.red5.io.TestJavaBean", "org.red5.compatibilityx.Other", "unknown.library.Gadget" }) {
+            assertFalse(String.format("Class creation should NOT be allowed: '%s'", name), Deserializer.classAllowed(name));
+        }
+        Object amf0 = roundTrip(new TestJavaBean(), buf -> new org.red5.io.amf.Output(buf), buf -> new org.red5.io.amf.Input(buf));
+        assertTrue("Expected a map but got " + amf0, amf0 instanceof Map);
+        Object amf3 = roundTrip(new TestJavaBean(), buf -> new org.red5.io.amf3.Output(buf), buf -> new org.red5.io.amf3.Input(buf));
+        assertTrue("Expected a map but got " + amf3, amf3 instanceof Map);
+    }
+
+    /**
+     * Clients name the Flex types by their Flex package or short alias. Both have to pass the default allow-list, in AMF0 as in AMF3.
+     */
+    @Test
+    public void testFlexNamesAreAllowedByDefault() {
+        for (String name : new String[] { "flex.messaging.messages.AsyncMessage", "org.red5.compatibility.flex.messaging.messages.AsyncMessage" }) {
+            assertEquals(AsyncMessage.class, decodeEmptyTypedObject(name, false).getClass());
+            assertEquals(AsyncMessage.class, decodeEmptyTypedObject(name, true).getClass());
+        }
+        assertEquals(AsyncMessageExt.class, decodeEmptyTypedObject("DSA", false).getClass());
+        assertEquals(AsyncMessageExt.class, decodeEmptyTypedObject("DSA", true).getClass());
+        // three letters that are no alias
+        assertTrue(decodeEmptyTypedObject("ABC", false) instanceof Map);
+        assertTrue(decodeEmptyTypedObject("ABC", true) instanceof Map);
+    }
+
+    private static Object decodeEmptyTypedObject(String className, boolean amf3) {
+        byte[] name = className.getBytes(StandardCharsets.UTF_8);
+        IoBuffer buf = IoBuffer.allocate(128);
+        if (amf3) {
+            // avmplus-object marker, object, inline traits without members; one or two byte U29 string length
+            buf.put(new byte[] { 0x11, 0x0a, 0x03 });
+            int length = name.length << 1 | 1;
+            if (length > 127) {
+                buf.put((byte) (length >> 7 | 0x80));
+            }
+            buf.put((byte) (length & 0x7f)).put(name);
+        } else {
+            buf.put((byte) 0x10).putShort((short) name.length).put(name).put(new byte[] { 0, 0, 9 });
+        }
+        buf.flip();
+        return Deserializer.deserialize(new org.red5.io.amf.Input(buf), Object.class);
+    }
+
+    @Test
+    public void testAllowListProperty() {
+        Set<String> compatibility = Collections.singleton("org.red5.compatibility.");
+        assertEquals(compatibility, Deserializer.parseAllowList(null));
+        // a property that is set but empty must not open the filter
+        assertEquals(compatibility, Deserializer.parseAllowList(""));
+        assertEquals(compatibility, Deserializer.parseAllowList(" , "));
+        // listing the packages of an application keeps the Flex types
+        assertEquals(Set.of("org.red5.compatibility.", "com.example.dto."), Deserializer.parseAllowList(" com.example.dto. "));
+        // the explicit opt-out leaves only the black-list
+        Deserializer.setAllowList(Deserializer.parseAllowList("*"));
+        assertTrue(Deserializer.classAllowed("com.example.dto.User"));
+        assertFalse(Deserializer.classAllowed("jakarta.el.ELProcessor"));
     }
 
     @Test
     public void testBundledBlackListIsLoaded() {
+        // without the allow-list, so that only the black-list refuses
+        Deserializer.setAllowList(null);
         for (String name : new String[] { "java.util.Timer", "javax.management.timer.Timer", "org.springframework.jmx.support.JmxUtils", "org.apache.commons.beanutils.BeanUtils", "org.red5.server.scope.Scope" }) {
             assertFalse(String.format("Class creation should NOT be allowed: '%s'", name), Deserializer.classAllowed(name));
         }
@@ -46,6 +121,7 @@ public class TypedObjectFilterTest {
 
     @Test
     public void testServerClassesAreDenied() throws Exception {
+        Deserializer.setAllowList(null);
         for (String name : new String[] { "org.red5.classloading.ChildFirstClassLoader", "org.red5.client.net.rtmp.RTMPClient", "org.red5.daemon.EngineLauncher", "org.red5.io.m4a.impl.M4A", "org.red5.io.mp3.impl.MP3", "org.red5.logging.W3CAppender", "org.red5.net.websocket.WebSocketPlugin", "org.red5.proxy.StreamingProxy", "org.red5.spring.Red5ApplicationContext" }) {
             assertFalse(String.format("Class creation should NOT be allowed: '%s'", name), Deserializer.classAllowed(name));
         }
@@ -94,12 +170,14 @@ public class TypedObjectFilterTest {
 
     @Test
     public void testRegisteredBeanDecodesAsBeanAmf0() {
+        Deserializer.setAllowList(Collections.singleton("org.red5.io.TestJavaBean"));
         Object result = roundTrip(new TestJavaBean(), buf -> new org.red5.io.amf.Output(buf), buf -> new org.red5.io.amf.Input(buf));
         assertEquals(TestJavaBean.class, result.getClass());
     }
 
     @Test
     public void testRegisteredBeanDecodesAsBeanAmf3() {
+        Deserializer.setAllowList(Collections.singleton("org.red5.io.TestJavaBean"));
         Object result = roundTrip(new TestJavaBean(), buf -> new org.red5.io.amf3.Output(buf), buf -> new org.red5.io.amf3.Input(buf));
         assertEquals(TestJavaBean.class, result.getClass());
     }

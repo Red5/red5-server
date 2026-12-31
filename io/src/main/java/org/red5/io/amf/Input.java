@@ -407,6 +407,26 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
     }
 
     /**
+     * Returns the name of the Java class for a class name received on the wire: Flex types and their short aliases are represented by the
+     * Red5 compatibility classes. The class filter has to be asked for the returned name, not for the one on the wire.
+     *
+     * @param className
+     *            class name as received
+     * @return Java class name or null for an unknown short alias
+     */
+    private static String resolveClassName(String className) {
+        // check for special DS class aliases
+        if (className.length() == 3) {
+            return classAliases.get(className);
+        }
+        if (className.startsWith("flex.")) {
+            // Use Red5 compatibility class instead
+            return "org.red5.compatibility." + className;
+        }
+        return className;
+    }
+
+    /**
      * Creates a new instance of the className parameter and returns as an Object
      *
      * @param className
@@ -421,19 +441,11 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
         if ("".equals(className) || className == null)
             return instance;
         try {
-            // check for special DS class aliases
-            if (className.length() == 3) {
-                className = classAliases.get(className);
-            }
-            if (className.startsWith("flex.")) {
-                // Use Red5 compatibility class instead
-                className = "org.red5.compatibility." + className;
-                log.debug("Modified classname: {}", className);
-            }
-            if (!classAllowed(className)) {
+            String resolvedName = resolveClassName(className);
+            if (!classAllowed(resolvedName)) {
                 log.error("Class creation is not allowed {}", className);
             } else {
-                clazz = Thread.currentThread().getContextClassLoader().loadClass(className);
+                clazz = Thread.currentThread().getContextClassLoader().loadClass(resolvedName);
                 instance = clazz.newInstance();
             }
         } catch (InstantiationException iex) {
@@ -471,7 +483,10 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
             Object property = Deserializer.deserialize(this, type);
             log.debug("val: {}", property);
             // log.debug("val: "+property.getClass().getName());
-            if (property != null) {
+            if (!ConversionUtils.isPlainPropertyName(name)) {
+                // the value is read to keep the position, the name must not reach BeanUtils
+                log.warn("Skipping member that is not a property name: {}", name);
+            } else if (property != null) {
                 try {
                     if (type instanceof Class) {
                         Class t = (Class) type;
@@ -538,8 +553,8 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
                     int reference = storeReference(className);
                     result = new RecordSetPage(this);
                     storeReference(reference, result);
-                } else if (!classAllowed(className)) {
-                    log.debug("Class creation is not allowed {}", className);
+                } else if (!classAllowed(resolveClassName(className))) {
+                    log.warn("Class creation is not allowed {}, reading a map; see the system property {}", className, Deserializer.ALLOW_LIST_PROPERTY);
                     result = readSimpleObject();
                 } else {
                     instance = newInstance(className);
@@ -731,6 +746,10 @@ public class Input extends BaseInput implements org.red5.io.object.Input {
      * @return a {@link java.lang.reflect.Type} object
      */
     protected Type getPropertyType(Object instance, String propertyName) {
+        if (!ConversionUtils.isPlainPropertyName(propertyName)) {
+            // looking up a property expression would call the getters of nested objects
+            return Object.class;
+        }
         try {
             if (instance != null) {
                 Field field = instance.getClass().getField(propertyName);

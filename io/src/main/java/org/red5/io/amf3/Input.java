@@ -703,7 +703,9 @@ public class Input extends org.red5.io.amf.Input {
         for (Map.Entry<String, Object> entry : properties.entrySet()) {
             final String key = entry.getKey();
             Object value = entry.getValue();
-            if (value != null) {
+            if (!ConversionUtils.isPlainPropertyName(key)) {
+                log.warn("Skipping member that is not a property name: {}", key);
+            } else if (value != null) {
                 try {
                     final Field field = resultClass.getField(key);
                     final Class fieldType = field.getType();
