@@ -371,7 +371,35 @@ public class ConversionUtils {
     }
 
     /**
-     * Convert map to bean
+     * Returns whether a member name received from a client is a plain property name. commons-beanutils reads any other name as an expression:
+     * "a(key)" and "a[0]" call two-argument setters and "a.b" walks through the getters of nested objects. No Java field or bean property has
+     * such a name, so these must never be passed to it.
+     *
+     * @param name
+     *            member name
+     * @return true if the name is plain and false if it is null, empty or a property expression
+     */
+    public static boolean isPlainPropertyName(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            switch (name.charAt(i)) {
+                case '.':
+                case '(':
+                case ')':
+                case '[':
+                case ']':
+                    return false;
+                default:
+                    break;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Convert map to bean. Entries whose key is not a plain property name are skipped, see {@link #isPlainPropertyName(String)}.
      *
      * @param source
      *            Source map
@@ -381,6 +409,7 @@ public class ConversionUtils {
      * @throws org.apache.commons.beanutils.ConversionException
      *             on failure
      */
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     public static Object convertMapToBean(Map<String, ? extends Object> source, Class<?> target) throws ConversionException {
         Object bean = newInstance(target);
         if (bean == null) {
@@ -390,8 +419,18 @@ public class ConversionUtils {
                 throw new ConversionException("Unable to create bean using empty constructor");
             }
         }
+        // the map usually comes from a client; keys that are not strings are kept, populate fails on them and with it the conversion
+        Map<Object, Object> properties = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            Object key = entry.getKey();
+            if (key instanceof String && !isPlainPropertyName((String) key)) {
+                log.warn("Skipping map key that is not a property name: {}", key);
+            } else {
+                properties.put(key, entry.getValue());
+            }
+        }
         try {
-            BeanUtils.populate(bean, source);
+            BeanUtils.populate(bean, (Map) properties);
         } catch (Exception e) {
             throw new ConversionException("Error populating bean", e);
         }

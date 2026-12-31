@@ -29,7 +29,9 @@ import java.util.function.Consumer;
 
 import org.apache.commons.codec.binary.Hex;
 import org.apache.mina.core.buffer.IoBuffer;
+import org.junit.Rule;
 import org.junit.Test;
+import org.red5.io.AllowClasses;
 import org.red5.io.amf3.ByteArray;
 import org.red5.io.model.CircularRefBean;
 import org.red5.io.object.Deserializer;
@@ -44,6 +46,9 @@ import org.w3c.dom.Document;
  * specification or compares encoder output with the exact bytes the specification requires.
  */
 public class AMF0WireTest {
+
+    @Rule
+    public AllowClasses allowClasses = new AllowClasses("org.red5.io.");
 
     /**
      * Builds AMF0 byte sequences.

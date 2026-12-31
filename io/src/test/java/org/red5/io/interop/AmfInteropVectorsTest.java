@@ -24,10 +24,12 @@ import java.util.HexFormat;
 import java.util.List;
 
 import org.apache.mina.core.buffer.IoBuffer;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameters;
+import org.red5.io.AllowClasses;
 import org.red5.io.amf.Input;
 import org.red5.io.object.Deserializer;
 import org.red5.io.object.Serializer;
@@ -61,6 +63,9 @@ import org.red5.io.object.Serializer;
  */
 @RunWith(Parameterized.class)
 public class AmfInteropVectorsTest {
+
+    @Rule
+    public AllowClasses allowClasses = new AllowClasses(Deserializer.DEFAULT_ALLOWED_PREFIX, "org.red5.io.");
 
     private static final String[] FILES = { "miniamf-0.9.1.tsv", "blazeds-4.7.3.tsv" };
 
