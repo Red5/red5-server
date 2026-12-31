@@ -32,8 +32,9 @@ public class Deserializer {
     private static final Logger log = LoggerFactory.getLogger(Deserializer.class);
 
     /**
-     * System property holding a comma-separated list of class name prefixes; when set, only matching classes may be instantiated from a
-     * wire class name. Denied prefixes still apply.
+     * System property holding a comma-separated list of class name prefixes that may be instantiated from a wire class name, in addition
+     * to {@link #DEFAULT_ALLOWED_PREFIX}. Denied prefixes still apply. The value "*" removes the restriction and leaves only the
+     * black-list, which is not safe for servers that untrusted clients can reach.
      */
     public static final String ALLOW_LIST_PROPERTY = "red5.amf.class.allowlist";
 
@@ -42,9 +43,14 @@ public class Deserializer {
      */
     public static final String DENY_LIST_PROPERTY = "red5.amf.class.denylist";
 
+    /**
+     * Prefix of the only classes clients may name by default: the Flex types that Red5 itself handles.
+     */
+    public static final String DEFAULT_ALLOWED_PREFIX = "org.red5.compatibility.";
+
     private static volatile Set<String> BLACK_LIST = Collections.emptySet();
 
-    private static volatile Set<String> ALLOW_LIST = Collections.emptySet();
+    private static volatile Set<String> ALLOW_LIST = Collections.singleton(DEFAULT_ALLOWED_PREFIX);
 
     static {
         try {
@@ -54,7 +60,7 @@ public class Deserializer {
             log.error("Failed to load the AMF class black-list", e);
             BLACK_LIST = Collections.singleton("");
         }
-        ALLOW_LIST = parsePrefixes(System.getProperty(ALLOW_LIST_PROPERTY));
+        ALLOW_LIST = parseAllowList(System.getProperty(ALLOW_LIST_PROPERTY));
     }
 
     private Deserializer() {
@@ -82,8 +88,8 @@ public class Deserializer {
     }
 
     /**
-     * Restricts class instantiation from wire class names to the given prefixes. An empty or null value removes the restriction, leaving
-     * only the black-list in effect.
+     * Restricts class instantiation from wire class names to the given prefixes, replacing the ones in effect. An empty or null value
+     * removes the restriction, leaving only the black-list in effect, which is not safe for servers that untrusted clients can reach.
      *
      * @param prefixes class name or package prefixes
      */
@@ -98,6 +104,22 @@ public class Deserializer {
      */
     public static Set<String> getAllowList() {
         return ALLOW_LIST;
+    }
+
+    /**
+     * Returns the allow-list for a value of {@link #ALLOW_LIST_PROPERTY}.
+     *
+     * @param value property value, null if not set
+     * @return the default prefix and the ones in the value, or empty, meaning no restriction, if the value contains "*"
+     */
+    static Set<String> parseAllowList(String value) {
+        Set<String> prefixes = new HashSet<>(parsePrefixes(value));
+        if (prefixes.contains("*")) {
+            log.warn("{} is \"*\": clients can create objects of any class that is not on the black-list", ALLOW_LIST_PROPERTY);
+            return Collections.emptySet();
+        }
+        prefixes.add(DEFAULT_ALLOWED_PREFIX);
+        return Collections.unmodifiableSet(prefixes);
     }
 
     private static Set<String> parsePrefixes(String value) {
@@ -208,8 +230,8 @@ public class Deserializer {
     }
 
     /**
-     * Checks whether a class may be instantiated from a wire class name: it must not match a black-list prefix and, when an allow-list is
-     * configured, it must match an allow-list prefix.
+     * Checks whether a class may be instantiated from a wire class name: it must not match a black-list prefix and it must match an
+     * allow-list prefix, unless the allow-list was removed.
      *
      * @param className class name/package
      * @return true if instantiation is allowed and false otherwise
