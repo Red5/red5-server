@@ -17,14 +17,17 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.red5.io.object.Deserializer;
 import org.red5.server.so.SharedObject;
 import org.red5.test.LegacyBean;
 import org.springframework.core.io.FileSystemResource;
@@ -62,8 +65,13 @@ public class LegacyFilePersistenceTest {
 
     private FilePersistence persistence;
 
+    private Set<String> defaultAllowList;
+
     @Before
     public void setUp() throws Exception {
+        // an application has to allow its own types, also for shared objects it stored
+        defaultAllowList = Deserializer.getAllowList();
+        Deserializer.setAllowList(Set.of(LegacyBean.class.getName()));
         webapp = tmp.newFolder("webapp");
         File dir = new File(webapp, "persistence/SHARED_OBJECT/legacyapp");
         assertTrue(dir.mkdirs());
@@ -80,6 +88,11 @@ public class LegacyFilePersistenceTest {
             }
         };
         persistence = new FilePersistence(new PathMatchingResourcePatternResolver(loader));
+    }
+
+    @After
+    public void tearDown() {
+        Deserializer.setAllowList(defaultAllowList);
     }
 
     /**

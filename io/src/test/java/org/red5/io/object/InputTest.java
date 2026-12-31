@@ -6,9 +6,16 @@ import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.red5.io.AllowClasses;
 
 public class InputTest {
+
+    /** only the black-list */
+    @Rule
+    public AllowClasses allowClasses = new AllowClasses();
+
     @BeforeClass
     public static void setup() throws IOException {
         Deserializer.loadBlackList();
